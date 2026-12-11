@@ -9,7 +9,7 @@ document.getElementById("anti-clickjack").remove();
    CONFIGURACIÓN — rellena con los datos de tu proyecto de Google Cloud
    ===================================================================== */
 const CONFIG = {
-  googleClientId: "TU_CLIENT_ID.apps.googleusercontent.com", // ID de cliente OAuth (Aplicación web)
+  googleClientId: "93661487734-rtjgmg0rm7sb51gkouf0b3dnodcm7jp1.apps.googleusercontent.com", // ID de cliente OAuth (Aplicación web)
   allowedEmails: [],          // Opcional: limita el acceso, p. ej. ["tu.correo@gmail.com"]. Vacío = cualquier cuenta
   storage: "drive",           // "drive" (carpeta oculta de la app en tu Google Drive) o "local" (este navegador)
   issuer: "Boveda",           // Nombre que verás en tu app de autenticación
