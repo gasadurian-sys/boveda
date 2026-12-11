@@ -172,9 +172,9 @@
       <h4>Herramientas</h4>
       <div class="cat" id="tool-gen">🎲 Generador</div>
       <div class="cat" id="tool-export">⬇️ Exportar (cifrado)</div>
-      <div class="cat" id="tool-import">⬆️ Importar</div>
+      <div class="cat" id="tool-import">⬆️ Importar (JSON, KeePassXC)</div>
       <div class="cat" id="tool-changepw">🔁 Cambiar contraseña maestra</div>
-      <input type="file" id="import-file" accept=".json" class="hidden">
+      <input type="file" id="import-file" accept=".json,.html,.htm,.csv" class="hidden">
     </aside>
     <div class="content">
       <div class="toolbar">
@@ -250,7 +250,7 @@
    CONFIGURACIÓN — rellena con los datos de tu proyecto de Google Cloud
    ===================================================================== */
 const CONFIG = {
-  googleClientId: "93661487734-rtjgmg0rm7sb51gkouf0b3dnodcm7jp1.apps.googleusercontent.com", // ID de cliente OAuth (Aplicación web)
+  googleClientId: "TU_CLIENT_ID.apps.googleusercontent.com", // ID de cliente OAuth (Aplicación web)
   allowedEmails: [],          // Opcional: limita el acceso, p. ej. ["tu.correo@gmail.com"]. Vacío = cualquier cuenta
   storage: "drive",           // "drive" (carpeta oculta de la app en tu Google Drive) o "local" (este navegador)
   issuer: "Boveda",           // Nombre que verás en tu app de autenticación
@@ -678,7 +678,6 @@ async function saveEntry(){
   const name = $("e-name").value.trim();
   if (!name){ $("e-err").textContent = "El nombre es obligatorio."; return; }
   const url = $("e-url").value.trim();
-  if (url && !safeUrl(url)){ $("e-err").textContent = "La URL debe empezar por http:// o https://"; return; }
   const data = { name, cat: $("e-cat").value.trim() || "General", user: $("e-user").value, pass: $("e-pass").value,
                  url, notes: $("e-notes").value, updated: new Date().toISOString() };
   if (editingId) Object.assign(vault.entries.find(x => x.id === editingId), data);
@@ -702,19 +701,80 @@ async function exportVault(){
   a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
   toast("Copia cifrada exportada");
 }
+/* ---- Importación: copia cifrada de esta app, JSON plano, o exportación de KeePassXC (HTML / CSV) ---- */
+function normEntry(e){
+  const s = v => (v == null ? "" : String(v));
+  const now = new Date().toISOString();
+  return { id: crypto.randomUUID(), name: s(e.name).trim().slice(0,120) || "(sin nombre)", cat: s(e.cat).trim() || "Importado",
+           user: s(e.user).trim(), pass: s(e.pass), url: s(e.url).trim(), notes: s(e.notes),
+           created: e.created || now, updated: now };
+}
+function parseKeePassHtml(text){
+  const doc = new DOMParser().parseFromString(text, "text/html");
+  const map = { "usuario":"user","username":"user","contraseña":"pass","password":"pass","url":"url","notas":"notes","notes":"notes" };
+  return [...doc.querySelectorAll("table caption")].map(cap => {
+    const e = { name: cap.textContent, cat: "KeePass" };
+    cap.parentElement.querySelectorAll(":scope > tbody > tr, :scope > tr").forEach(tr => {
+      const th = tr.querySelector("th"), td = tr.querySelector("td");
+      if (!th || !td) return;
+      td.querySelectorAll("br").forEach(b => b.replaceWith("\n"));
+      const k = map[th.textContent.trim().toLowerCase()];
+      if (k) e[k] = td.textContent;
+    });
+    return e;
+  });
+}
+function parseCsv(text){
+  const rows = []; let row = [], f = "", q = false;
+  for (let i = 0; i < text.length; i++){
+    const c = text[i];
+    if (q){ if (c === '"'){ if (text[i+1] === '"'){ f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ","){ row.push(f); f = ""; }
+    else if (c === "\n" || c === "\r"){ if (c === "\r" && text[i+1] === "\n") i++; row.push(f); rows.push(row); row = []; f = ""; }
+    else f += c;
+  }
+  if (f || row.length){ row.push(f); rows.push(row); }
+  const head = (rows.shift() || []).map(h => h.trim().toLowerCase());
+  const col = names => head.findIndex(h => names.includes(h));
+  const ix = { name: col(["title","título","name","nombre"]), cat: col(["group","grupo","category","categoría"]), user: col(["username","usuario","login"]),
+               pass: col(["password","contraseña"]), url: col(["url","website"]), notes: col(["notes","notas"]) };
+  if (ix.name < 0 || ix.pass < 0) throw new Error("El CSV no tiene columnas Title/Password reconocibles.");
+  return rows.filter(r => r.some(v => v.trim())).map(r => Object.fromEntries(Object.entries(ix).map(([k,i]) => [k, i >= 0 ? (r[i] || "") : ""])))
+             .map(e => ({ ...e, cat: (e.cat || "").replace(/^(Root|Raíz)\/?/i, "") || "KeePass" }));
+}
 async function importVault(file){
   try {
-    const blob = JSON.parse(await file.text());
-    if (!blob.salt || !blob.iv || !blob.data) throw new Error("Archivo no válido.");
-    const pw = prompt("Contraseña maestra con la que se exportó la copia:");
-    if (pw === null) return;
-    const key = await deriveKey(pw, unb64(blob.salt), blob.iter || CONFIG.pbkdf2Iterations);
-    let imported;
-    try { imported = await decryptBlob(blob, key); } catch { throw new Error("Contraseña incorrecta o copia de otro usuario."); }
-    const ids = new Set(vault.entries.map(e => e.id)); let n = 0;
-    imported.entries.forEach(e => { if (!ids.has(e.id)){ vault.entries.push(e); n++; } });
-    render(); await persist(); toast(`${n} entradas importadas`);
-  } catch (e){ toast("⚠ " + e.message, 4000); }
+    const text = await file.text(), name = file.name.toLowerCase();
+    let incoming, plain = true;
+    if (/\.html?$/.test(name)) incoming = parseKeePassHtml(text);
+    else if (name.endsWith(".csv")) incoming = parseCsv(text);
+    else {
+      const obj = JSON.parse(text);
+      if (obj.salt && obj.iv && obj.data){
+        plain = false;
+        const pw = prompt("Contraseña maestra con la que se exportó la copia:");
+        if (pw === null) return;
+        const key = await deriveKey(pw, unb64(obj.salt), obj.iter || CONFIG.pbkdf2Iterations);
+        let dec;
+        try { dec = await decryptBlob(obj, key); } catch { throw new Error("Contraseña incorrecta o copia de otro usuario."); }
+        const ids = new Set(vault.entries.map(e => e.id)); let n = 0;
+        dec.entries.forEach(e => { if (!ids.has(e.id)){ vault.entries.push(e); n++; } });
+        render(); await persist(); toast(`${n} entradas importadas`); return;
+      }
+      incoming = Array.isArray(obj) ? obj : obj.entries;
+      if (!Array.isArray(incoming)) throw new Error("Formato JSON no reconocido.");
+    }
+    if (!incoming.length) throw new Error("No se encontraron entradas en el archivo.");
+    // Evita duplicados exactos (mismo nombre, usuario, contraseña y URL)
+    const key = e => [e.name, e.user, e.pass, e.url].map(v => (v || "").trim()).join("\u0000");
+    const seen = new Set(vault.entries.map(key));
+    const fresh = incoming.map(normEntry).filter(e => !seen.has(key(e)) && seen.add(key(e)));
+    if (!confirm(`Se importarán ${fresh.length} entradas (${incoming.length - fresh.length} duplicadas se omiten). ¿Continuar?`)) return;
+    vault.entries.push(...fresh);
+    render(); await persist();
+    if (plain) alert(`${fresh.length} entradas importadas y cifradas.\n\nIMPORTANTE: el archivo «${file.name}» contiene tus contraseñas sin cifrar. Bórralo ahora (y vacía la papelera).`);
+  } catch (e){ toast("⚠ " + e.message, 5000); }
   finally { $("import-file").value = ""; }
 }
 async function changeMaster(){
