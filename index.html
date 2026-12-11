@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/ https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/; connect-src https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com; frame-src https://accounts.google.com; img-src 'self' data: https://*.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Bóveda de contraseñas</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#171e26">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bóveda">
+<script src="https://accounts.google.com/gsi/client" async defer onload="window.initGoogle && initGoogle()"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"
+        integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k"
+        crossorigin="anonymous"></script>
+<style>
+  :root{
+    --bg:#0f1419; --panel:#171e26; --panel2:#1e2731; --line:#2a3542;
+    --text:#e6edf3; --muted:#8b98a5; --accent:#4f9dff; --accent2:#2f7de1;
+    --ok:#3fb950; --warn:#d29922; --bad:#f85149; --radius:10px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);font-size:14px}
+  button,input,select,textarea{font:inherit;color:inherit}
+  .hidden{display:none!important}
+  .center{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:32px;width:100%;max-width:420px;box-shadow:0 10px 40px rgba(0,0,0,.35)}
+  .card h1{margin:0 0 6px;font-size:22px}
+  .card p{color:var(--muted);margin:0 0 22px;line-height:1.5}
+  .logo{width:48px;height:48px;border-radius:12px;background:linear-gradient(135deg,var(--accent),#7c5cff);display:flex;align-items:center;justify-content:center;margin-bottom:18px;font-size:24px}
+  label{display:block;font-size:12px;color:var(--muted);margin:14px 0 6px;text-transform:uppercase;letter-spacing:.04em}
+  input,select,textarea{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;outline:none}
+  input:focus,select:focus,textarea:focus{border-color:var(--accent)}
+  textarea{min-height:80px;resize:vertical}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line);background:var(--panel2);padding:9px 14px;border-radius:8px;cursor:pointer;white-space:nowrap}
+  .btn:hover{border-color:var(--accent)}
+  .btn.primary{background:var(--accent2);border-color:var(--accent2);color:#fff}
+  .btn.primary:hover{background:var(--accent)}
+  .btn.danger{color:var(--bad)}
+  .btn.block{width:100%;margin-top:20px;padding:12px}
+  .btn.icon{padding:7px 9px}
+  .g-btn{background:#fff;color:#1f1f1f;border:none;font-weight:600}
+  .g-btn:hover{background:#f2f2f2}
+  .qr{display:flex;flex-direction:column;align-items:center;gap:10px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:16px;margin-top:4px}
+  .qr img{background:#fff;padding:6px;border-radius:8px;image-rendering:pixelated;width:200px;height:200px}
+  .otp{font-size:24px;letter-spacing:.4em;text-align:center;font-family:Consolas,monospace}
+  .link{background:none;border:none;color:var(--accent);cursor:pointer;padding:0;margin-top:14px;font-size:13px}
+  .err{color:var(--bad);font-size:13px;margin-top:12px;min-height:18px}
+  .info{color:var(--muted);font-size:12px;margin-top:14px;line-height:1.5}
+  .badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 9px;border-radius:999px;background:rgba(63,185,80,.15);color:var(--ok)}
+  .badge.warn{background:rgba(210,153,34,.15);color:var(--warn)}
+  /* App */
+  header{display:flex;align-items:center;gap:14px;padding:14px 22px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:5}
+  header .title{font-weight:600;font-size:16px;display:flex;align-items:center;gap:10px}
+  header .spacer{flex:1}
+  .user{font-size:13px;color:var(--muted);text-align:right;line-height:1.3}
+  main{display:grid;grid-template-columns:230px 1fr;min-height:calc(100vh - 62px)}
+  aside{border-right:1px solid var(--line);padding:18px 12px;background:var(--panel)}
+  aside .cat{display:flex;justify-content:space-between;padding:8px 12px;border-radius:8px;cursor:pointer;color:var(--muted)}
+  aside .cat:hover{background:var(--panel2);color:var(--text)}
+  aside .cat.active{background:var(--panel2);color:var(--text);font-weight:600}
+  aside h4{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:18px 12px 8px}
+  .content{padding:20px 24px}
+  .toolbar{display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap}
+  .toolbar input{flex:1;min-width:200px}
+  .list{display:flex;flex-direction:column;gap:8px}
+  .item{display:grid;grid-template-columns:40px 1fr auto;gap:14px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px}
+  .item:hover{border-color:#3a4757}
+  .avatar{width:40px;height:40px;border-radius:9px;background:var(--panel2);display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--accent)}
+  .item .name{font-weight:600}
+  .item .sub{color:var(--muted);font-size:12px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:50vw}
+  .item .actions{display:flex;gap:6px}
+  .empty{text-align:center;color:var(--muted);padding:60px 20px}
+  /* Modal */
+  .overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:20px;z-index:20}
+  .modal{background:var(--panel);border:1px solid var(--line);border-radius:14px;width:100%;max-width:520px;max-height:92vh;overflow:auto;padding:24px}
+  .modal h2{margin:0 0 6px;font-size:18px}
+  .row{display:flex;gap:8px}
+  .row input{flex:1}
+  .meter{height:6px;background:var(--panel2);border-radius:4px;margin-top:8px;overflow:hidden}
+  .meter>div{height:100%;width:0;transition:width .2s,background .2s}
+  .meter-label{font-size:12px;color:var(--muted);margin-top:4px}
+  .gen{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:12px;margin-top:10px}
+  .gen .opts{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px}
+  .gen .opts label{display:flex;align-items:center;gap:6px;margin:0;text-transform:none;letter-spacing:0;font-size:13px;color:var(--text)}
+  .gen .opts input[type=checkbox]{width:auto}
+  .gen input[type=range]{padding:0}
+  .modal-foot{display:flex;justify-content:space-between;gap:10px;margin-top:22px}
+  .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:10px 18px;border-radius:8px;z-index:30;box-shadow:0 6px 24px rgba(0,0,0,.4)}
+  .mono{font-family:Consolas,"Cascadia Mono",monospace}
+  @media(max-width:760px){main{grid-template-columns:1fr}aside{display:none}.item .sub{max-width:40vw}}
+</style>
+</head>
+<body>
+
+<!-- ===================== PANTALLA 1: LOGIN GOOGLE ===================== -->
+<section id="screen-login" class="center">
+  <div class="card">
+    <div class="logo">🔐</div>
+    <h1>Bóveda de contraseñas</h1>
+    <p>Inicia sesión con tu cuenta de Google (Gmail). Después se te pedirá un código de tu app de autenticación.</p>
+    <button id="btn-login" class="btn g-btn block">
+      <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+      Iniciar sesión con Google
+    </button>
+    <button id="btn-install" class="btn block hidden">⬇ Instalar como app en este equipo</button>
+    <div id="login-err" class="err"></div>
+    <div id="config-warn" class="info hidden"></div>
+  </div>
+</section>
+
+<!-- ===================== PANTALLA 1b: SEGUNDO FACTOR (TOTP) ===================== -->
+<section id="screen-totp" class="center hidden">
+  <div class="card">
+    <div class="logo">📱</div>
+    <h1 id="totp-title">Verificación en dos pasos</h1>
+    <p id="totp-desc"></p>
+    <div id="totp-enroll" class="hidden">
+      <div class="qr">
+        <img id="totp-qr" alt="Código QR para la app de autenticación">
+        <div style="font-size:12px;color:var(--muted)">¿No puedes escanear? Introduce esta clave:</div>
+        <div id="totp-secret" class="mono" style="font-size:13px;word-break:break-all;text-align:center"></div>
+      </div>
+    </div>
+    <label for="totp-code">Código de 6 dígitos</label>
+    <input id="totp-code" class="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000">
+    <button id="btn-totp" class="btn primary block">Verificar</button>
+    <div id="totp-err" class="err"></div>
+    <button id="totp-lost" class="link hidden">He perdido mi app de autenticación</button>
+    <button id="btn-logout-2" class="btn block">Cerrar sesión de Google</button>
+  </div>
+</section>
+
+<!-- ===================== PANTALLA 2: CONTRASEÑA MAESTRA ===================== -->
+<section id="screen-unlock" class="center hidden">
+  <div class="card">
+    <div class="logo">🗝️</div>
+    <h1 id="unlock-title">Desbloquear bóveda</h1>
+    <p id="unlock-desc">Introduce tu contraseña maestra para descifrar la bóveda.</p>
+    <div id="mfa-badge"></div>
+    <label for="master">Contraseña maestra</label>
+    <input id="master" type="password" autocomplete="current-password">
+    <div id="master2-wrap" class="hidden">
+      <label for="master2">Repite la contraseña maestra</label>
+      <input id="master2" type="password" autocomplete="new-password">
+      <div class="meter"><div id="master-meter"></div></div>
+      <div id="master-meter-label" class="meter-label"></div>
+    </div>
+    <button id="btn-unlock" class="btn primary block">Desbloquear</button>
+    <div id="unlock-err" class="err"></div>
+    <div class="info">La contraseña maestra nunca sale de este navegador y no se puede recuperar. Si la olvidas, el contenido de la bóveda se pierde.</div>
+    <button id="btn-logout-1" class="btn block">Cerrar sesión de Google</button>
+  </div>
+</section>
+
+<!-- ===================== PANTALLA 3: BÓVEDA ===================== -->
+<section id="screen-vault" class="hidden">
+  <header>
+    <div class="title">🔐 Bóveda <span id="storage-badge" class="badge"></span></div>
+    <div class="spacer"></div>
+    <div class="user"><div id="user-name"></div><div id="user-mail"></div></div>
+    <button id="btn-lock" class="btn" title="Bloquear (Ctrl+L)">🔒 Bloquear</button>
+    <button id="btn-logout" class="btn">Salir</button>
+  </header>
+  <main>
+    <aside>
+      <div id="cats"></div>
+      <h4>Herramientas</h4>
+      <div class="cat" id="tool-gen">🎲 Generador</div>
+      <div class="cat" id="tool-export">⬇️ Exportar (cifrado)</div>
+      <div class="cat" id="tool-import">⬆️ Importar</div>
+      <div class="cat" id="tool-changepw">🔁 Cambiar contraseña maestra</div>
+      <input type="file" id="import-file" accept=".json" class="hidden">
+    </aside>
+    <div class="content">
+      <div class="toolbar">
+        <input id="search" placeholder="Buscar por nombre, usuario, URL o notas…" autocomplete="off">
+        <button id="btn-add" class="btn primary">＋ Nueva entrada</button>
+      </div>
+      <div id="list" class="list"></div>
+    </div>
+  </main>
+</section>
+
+<!-- ===================== MODAL ENTRADA ===================== -->
+<div id="modal-entry" class="overlay hidden">
+  <div class="modal">
+    <h2 id="entry-title">Nueva entrada</h2>
+    <label for="e-name">Nombre *</label>
+    <input id="e-name" maxlength="120" autocomplete="off">
+    <label for="e-cat">Categoría</label>
+    <input id="e-cat" list="cat-list" maxlength="60" placeholder="General" autocomplete="off">
+    <datalist id="cat-list"></datalist>
+    <label for="e-user">Usuario</label>
+    <input id="e-user" maxlength="200" autocomplete="off">
+    <label for="e-pass">Contraseña</label>
+    <div class="row">
+      <input id="e-pass" type="password" class="mono" autocomplete="new-password">
+      <button class="btn icon" id="e-toggle" title="Mostrar/ocultar">👁</button>
+      <button class="btn icon" id="e-gen-toggle" title="Generar">🎲</button>
+    </div>
+    <div class="meter"><div id="e-meter"></div></div>
+    <div id="e-meter-label" class="meter-label"></div>
+    <div id="e-gen" class="gen hidden"></div>
+    <label for="e-url">URL</label>
+    <input id="e-url" maxlength="500" placeholder="https://" autocomplete="off">
+    <label for="e-notes">Notas</label>
+    <textarea id="e-notes" maxlength="5000"></textarea>
+    <div class="modal-foot">
+      <button id="e-delete" class="btn danger">Eliminar</button>
+      <div style="display:flex;gap:8px;margin-left:auto">
+        <button id="e-cancel" class="btn">Cancelar</button>
+        <button id="e-save" class="btn primary">Guardar</button>
+      </div>
+    </div>
+    <div id="e-err" class="err"></div>
+  </div>
+</div>
+
+<!-- ===================== MODAL GENERADOR ===================== -->
+<div id="modal-gen" class="overlay hidden">
+  <div class="modal">
+    <h2>Generador de contraseñas</h2>
+    <div id="gen-standalone" class="gen"></div>
+    <div class="modal-foot"><span></span><button id="gen-close" class="btn">Cerrar</button></div>
+  </div>
+</div>
+
+<!-- ===================== MODAL CAMBIO CONTRASEÑA MAESTRA ===================== -->
+<div id="modal-changepw" class="overlay hidden">
+  <div class="modal">
+    <h2>Cambiar contraseña maestra</h2>
+    <label for="cp-old">Contraseña actual</label><input id="cp-old" type="password" autocomplete="current-password">
+    <label for="cp-new">Nueva contraseña</label><input id="cp-new" type="password" autocomplete="new-password">
+    <label for="cp-new2">Repite la nueva contraseña</label><input id="cp-new2" type="password" autocomplete="new-password">
+    <div class="modal-foot"><button id="cp-cancel" class="btn">Cancelar</button><button id="cp-save" class="btn primary">Cambiar</button></div>
+    <div id="cp-err" class="err"></div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script>
+"use strict";
+/* =====================================================================
+   CONFIGURACIÓN — rellena con los datos de tu proyecto de Google Cloud
+   ===================================================================== */
+const CONFIG = {
+  googleClientId: "TU_CLIENT_ID.apps.googleusercontent.com", // ID de cliente OAuth (Aplicación web)
+  allowedEmails: [],          // Opcional: limita el acceso, p. ej. ["tu.correo@gmail.com"]. Vacío = cualquier cuenta
+  storage: "drive",           // "drive" (carpeta oculta de la app en tu Google Drive) o "local" (este navegador)
+  issuer: "Boveda",           // Nombre que verás en tu app de autenticación
+  autoLockMinutes: 5,
+  clipboardClearSeconds: 30,
+  pbkdf2Iterations: 600000,
+  maxTotpAttempts: 5          // Intentos fallidos antes de bloqueo temporal
+};
+
+/* ===================== Utilidades ===================== */
+const $ = id => document.getElementById(id);
+const enc = new TextEncoder(), dec = new TextDecoder();
+const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const show = (id, on = true) => $(id).classList.toggle("hidden", !on);
+function toast(msg, ms = 2200){ const t=$("toast"); t.textContent=msg; show("toast"); clearTimeout(toast._t); toast._t=setTimeout(()=>show("toast",false),ms); }
+function screen(name){ ["login","totp","unlock","vault"].forEach(s => show("screen-"+s, s===name)); }
+function el(tag, props = {}, ...children){
+  const e = document.createElement(tag);
+  for (const [k,v] of Object.entries(props)){
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v);
+  }
+  children.forEach(c => e.append(c instanceof Node ? c : document.createTextNode(String(c))));
+  return e;
+}
+function safeUrl(u){ try { const x = new URL(u); return ["https:","http:"].includes(x.protocol) ? x.href : null; } catch { return null; } }
+
+/* ===================== Estado ===================== */
+let tokenClient = null, accessToken = null, tokenExpiry = 0;
+let user = null;          // { sub, email, name }
+let vaultKey = null, vaultSalt = null, vault = null;
+let currentCat = "__all", editingId = null;
+let mfaState = null;      // { secret, lastCounter, enrolled }
+let pendingSecret = null; // secreto TOTP en proceso de alta
+
+/* ===================== Google Identity Services ===================== */
+const SCOPES = ["openid","email","profile"].concat(CONFIG.storage === "drive" ? ["https://www.googleapis.com/auth/drive.appdata"] : []).join(" ");
+let tokenWaiter = null;
+
+function initGoogle(){
+  if (tokenClient) return;
+  if (!window.google || !google.accounts || !google.accounts.oauth2){
+    $("login-err").textContent = "No se pudo cargar Google Identity Services (revisa la conexión o bloqueadores)."; return;
+  }
+  if (/^TU_CLIENT_ID/.test(CONFIG.googleClientId)){
+    $("config-warn").textContent = "⚠ Configura CONFIG.googleClientId en el código antes de usar la app."; show("config-warn");
+  }
+  tokenClient = google.accounts.oauth2.initTokenClient({
+    client_id: CONFIG.googleClientId, scope: SCOPES,
+    callback: resp => {
+      const w = tokenWaiter; tokenWaiter = null;
+      if (resp.error){ w && w.reject(new Error(resp.error_description || resp.error)); return; }
+      if (!google.accounts.oauth2.hasGrantedAllScopes(resp, ...SCOPES.split(" ").filter(s=>s.startsWith("https")))){
+        w && w.reject(new Error("Debes conceder acceso a la carpeta de la aplicación en Google Drive.")); return;
+      }
+      accessToken = resp.access_token; tokenExpiry = Date.now() + (resp.expires_in - 60) * 1000;
+      w && w.resolve(accessToken);
+    },
+    error_callback: err => { const w = tokenWaiter; tokenWaiter = null; w && w.reject(new Error(err.type === "popup_closed" ? "Inicio de sesión cancelado." : (err.message || err.type))); }
+  });
+}
+function requestToken(prompt){
+  return new Promise((resolve, reject) => {
+    tokenWaiter = { resolve, reject };
+    tokenClient.requestAccessToken({ prompt, hint: user ? user.email : undefined });
+  });
+}
+async function getToken(){
+  if (accessToken && Date.now() < tokenExpiry) return accessToken;
+  return requestToken("");
+}
+
+async function login(){
+  $("login-err").textContent = "";
+  try {
+    await requestToken("select_account");
+    const r = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", { headers:{ Authorization:"Bearer " + accessToken } });
+    if (!r.ok) throw new Error("No se pudo leer tu perfil de Google.");
+    const p = await r.json();
+    if (!p.email_verified) throw new Error("El correo de la cuenta de Google no está verificado.");
+    if (CONFIG.allowedEmails.length && !CONFIG.allowedEmails.map(e=>e.toLowerCase()).includes(p.email.toLowerCase())){
+      revokeToken(); throw new Error("Esta cuenta (" + p.email + ") no tiene acceso a la bóveda.");
+    }
+    user = { sub: p.sub, email: p.email, name: p.name || p.email };
+    $("user-name").textContent = user.name; $("user-mail").textContent = user.email;
+    await startTotp();
+  } catch (e){ $("login-err").textContent = e.message; screen("login"); }
+}
+function revokeToken(){ if (accessToken){ try { google.accounts.oauth2.revoke(accessToken, ()=>{}); } catch {} } accessToken = null; tokenExpiry = 0; }
+function logout(){
+  lock(false); revokeToken(); user = null; mfaState = null; pendingSecret = null;
+  screen("login");
+}
+
+/* ===================== Almacenamiento (Drive appDataFolder o local) ===================== */
+const DRIVE = "https://www.googleapis.com/drive/v3/files", UPLOAD = "https://www.googleapis.com/upload/drive/v3/files";
+const fileIds = {};
+async function driveFind(name){
+  if (fileIds[name]) return fileIds[name];
+  const q = encodeURIComponent(`name='${name}' and trashed=false`);
+  const r = await fetch(`${DRIVE}?spaces=appDataFolder&q=${q}&fields=files(id)`, { headers:{ Authorization:"Bearer " + await getToken() } });
+  if (!r.ok) throw new Error("Google Drive: " + r.status);
+  const f = (await r.json()).files[0];
+  return f ? (fileIds[name] = f.id) : null;
+}
+async function readFile(name){
+  if (CONFIG.storage !== "drive"){ const s = localStorage.getItem(name + ":" + user.sub); return s ? JSON.parse(s) : null; }
+  const id = await driveFind(name); if (!id) return null;
+  const r = await fetch(`${DRIVE}/${id}?alt=media`, { headers:{ Authorization:"Bearer " + await getToken() } });
+  if (!r.ok) throw new Error("Google Drive: " + r.status);
+  return r.json();
+}
+async function writeFile(name, obj){
+  if (CONFIG.storage !== "drive"){ localStorage.setItem(name + ":" + user.sub, JSON.stringify(obj)); return; }
+  const token = await getToken(), id = await driveFind(name), body = JSON.stringify(obj);
+  let r;
+  if (id){
+    r = await fetch(`${UPLOAD}/${id}?uploadType=media`, { method:"PATCH", headers:{ Authorization:"Bearer " + token, "Content-Type":"application/json" }, body });
+  } else {
+    const boundary = "b" + crypto.randomUUID();
+    const multipart = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n` +
+      JSON.stringify({ name, parents:["appDataFolder"] }) + `\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${boundary}--`;
+    r = await fetch(`${UPLOAD}?uploadType=multipart&fields=id`, { method:"POST", headers:{ Authorization:"Bearer " + token, "Content-Type":"multipart/related; boundary=" + boundary }, body: multipart });
+    if (r.ok) fileIds[name] = (await r.clone().json()).id;
+  }
+  if (!r.ok) throw new Error("No se pudo guardar en Google Drive (" + r.status + ")");
+}
+const loadBlob = () => readFile("boveda.json");
+const saveBlob = blob => writeFile("boveda.json", blob);
+
+/* ===================== Segundo factor: TOTP (RFC 6238) ===================== */
+const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+function base32Encode(bytes){ let bits = 0, val = 0, out = ""; for (const b of bytes){ val = (val << 8) | b; bits += 8; while (bits >= 5){ out += B32[(val >>> (bits - 5)) & 31]; bits -= 5; } } if (bits > 0) out += B32[(val << (5 - bits)) & 31]; return out; }
+function base32Decode(s){ s = s.replace(/=+$/,"").toUpperCase(); let bits = 0, val = 0; const out = []; for (const c of s){ const i = B32.indexOf(c); if (i < 0) continue; val = (val << 5) | i; bits += 5; if (bits >= 8){ out.push((val >>> (bits - 8)) & 255); bits -= 8; } } return new Uint8Array(out); }
+async function totpAt(secretB32, counter){
+  const key = await crypto.subtle.importKey("raw", base32Decode(secretB32), { name:"HMAC", hash:"SHA-1" }, false, ["sign"]);
+  const msg = new ArrayBuffer(8); new DataView(msg).setUint32(4, counter); new DataView(msg).setUint32(0, Math.floor(counter / 2**32));
+  const h = new Uint8Array(await crypto.subtle.sign("HMAC", key, msg));
+  const o = h[h.length - 1] & 15;
+  const n = ((h[o] & 127) << 24) | (h[o+1] << 16) | (h[o+2] << 8) | h[o+3];
+  return String(n % 1e6).padStart(6, "0");
+}
+async function verifyTotp(secretB32, code, lastCounter = -1){
+  if (!/^\d{6}$/.test(code)) return null;
+  const now = Math.floor(Date.now() / 30000);
+  for (const d of [0, -1, 1]){        // tolerancia de ±30 s
+    const c = now + d;
+    if (c <= lastCounter) continue;   // impide reutilizar un código ya usado
+    if (await totpAt(secretB32, c) === code) return c;
+  }
+  return null;
+}
+
+async function startTotp(){
+  screen("totp"); $("totp-err").textContent = ""; $("totp-code").value = "";
+  try { mfaState = await readFile("mfa.json"); }
+  catch (e){ $("totp-err").textContent = "No se pudo leer la configuración MFA: " + e.message; return; }
+  const enrolled = !!(mfaState && mfaState.enrolled);
+  show("totp-enroll", !enrolled); show("totp-lost", enrolled);
+  $("totp-title").textContent = enrolled ? "Verificación en dos pasos" : "Configura tu segundo factor";
+  $("totp-desc").textContent = enrolled
+    ? "Introduce el código de 6 dígitos de tu app de autenticación."
+    : "Escanea el código QR con Google Authenticator, Microsoft Authenticator u otra app TOTP y escribe el código que aparece.";
+  if (!enrolled){
+    pendingSecret = base32Encode(crypto.getRandomValues(new Uint8Array(20)));
+    const label = encodeURIComponent(CONFIG.issuer + ":" + user.email);
+    const uri = `otpauth://totp/${label}?secret=${pendingSecret}&issuer=${encodeURIComponent(CONFIG.issuer)}&algorithm=SHA1&digits=6&period=30`;
+    const qr = qrcode(0, "M"); qr.addData(uri); qr.make();
+    $("totp-qr").src = qr.createDataURL(5, 2);
+    $("totp-secret").textContent = pendingSecret.match(/.{1,4}/g).join(" ");
+  }
+  setTimeout(() => $("totp-code").focus(), 50);
+}
+
+let totpFails = 0, totpBlockedUntil = 0;
+async function submitTotp(){
+  const err = $("totp-err"), code = $("totp-code").value.replace(/\s/g,"");
+  err.textContent = "";
+  if (Date.now() < totpBlockedUntil){ err.textContent = `Demasiados intentos. Espera ${Math.ceil((totpBlockedUntil-Date.now())/1000)} s.`; return; }
+  const enrolled = !!(mfaState && mfaState.enrolled);
+  const secret = enrolled ? mfaState.secret : pendingSecret;
+  const counter = await verifyTotp(secret, code, enrolled ? mfaState.lastCounter : -1);
+  if (counter === null){
+    totpFails++;
+    if (totpFails >= CONFIG.maxTotpAttempts){ totpBlockedUntil = Date.now() + 60000 * 2 ** (totpFails - CONFIG.maxTotpAttempts); }
+    err.textContent = "Código incorrecto o caducado."; $("totp-code").select(); return;
+  }
+  totpFails = 0;
+  mfaState = { enrolled: true, secret, lastCounter: counter, created: (mfaState && mfaState.created) || new Date().toISOString() };
+  try { await writeFile("mfa.json", mfaState); } catch (e){ err.textContent = e.message; return; }
+  pendingSecret = null; $("totp-code").value = "";
+  $("mfa-badge").replaceChildren(el("span",{class:"badge"},"✔ Google + verificación en dos pasos"));
+  await prepareUnlock();
+}
+
+// Recuperación: si pierdes el autenticador, demuestras que conoces la contraseña maestra y vuelves a darlo de alta.
+async function resetTotp(){
+  const pw = prompt("Para volver a configurar el autenticador, introduce tu contraseña maestra:");
+  if (pw === null) return;
+  try {
+    const blob = await loadBlob();
+    if (!blob) throw new Error("No hay bóveda creada.");
+    const key = await deriveKey(pw, unb64(blob.salt), blob.iter || CONFIG.pbkdf2Iterations);
+    await decryptBlob(blob, key);
+    mfaState = null; await writeFile("mfa.json", { enrolled:false });
+    toast("Contraseña verificada. Configura de nuevo tu autenticador."); await startTotp();
+  } catch (e){ $("totp-err").textContent = e.message.includes("bóveda") ? e.message : "Contraseña maestra incorrecta."; }
+}
+
+/* ===================== Criptografía (Web Crypto) ===================== */
+// Clave = PBKDF2-SHA256(contraseña maestra, sal aleatoria + ID de usuario de Google).
+// Vincula la bóveda a tu identidad de Google: otro usuario no puede descifrarla aunque copie el archivo y conozca la contraseña.
+async function deriveKey(password, salt, iterations){
+  const base = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveKey"]);
+  const bound = new Uint8Array([...salt, ...enc.encode(user.sub)]);
+  return crypto.subtle.deriveKey({ name:"PBKDF2", hash:"SHA-256", salt: bound, iterations },
+    base, { name:"AES-GCM", length:256 }, false, ["encrypt","decrypt"]);
+}
+async function encryptVault(){
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const aad = enc.encode("boveda-v1:" + user.sub);
+  const ct = await crypto.subtle.encrypt({ name:"AES-GCM", iv, additionalData: aad }, vaultKey, enc.encode(JSON.stringify(vault)));
+  return { v:1, kdf:"PBKDF2-SHA256", iter: CONFIG.pbkdf2Iterations, salt: b64(vaultSalt), iv: b64(iv), data: b64(ct), updated: new Date().toISOString() };
+}
+async function decryptBlob(blob, key){
+  const aad = enc.encode("boveda-v1:" + user.sub);
+  const pt = await crypto.subtle.decrypt({ name:"AES-GCM", iv: unb64(blob.iv), additionalData: aad }, key, unb64(blob.data));
+  return JSON.parse(dec.decode(pt));
+}
+async function persist(){
+  try { await saveBlob(await encryptVault()); }
+  catch (e){ toast("⚠ " + e.message, 4000); }
+}
+
+/* ===================== Desbloqueo ===================== */
+let existingBlob = null;
+async function prepareUnlock(){
+  screen("unlock");
+  $("unlock-err").textContent = ""; $("master").value = ""; $("master2").value = "";
+  try { existingBlob = await loadBlob(); }
+  catch (e){ $("unlock-err").textContent = "No se pudo leer la bóveda: " + e.message; existingBlob = null; }
+  const isNew = !existingBlob;
+  $("unlock-title").textContent = isNew ? "Crear bóveda" : "Desbloquear bóveda";
+  $("unlock-desc").textContent = isNew
+    ? "Es la primera vez que entras. Elige una contraseña maestra (mínimo 12 caracteres) para cifrar tu bóveda."
+    : "Introduce tu contraseña maestra para descifrar la bóveda.";
+  $("btn-unlock").textContent = isNew ? "Crear bóveda" : "Desbloquear";
+  $("master").autocomplete = isNew ? "new-password" : "current-password";
+  show("master2-wrap", isNew);
+  setTimeout(() => $("master").focus(), 50);
+}
+
+async function unlock(){
+  const pw = $("master").value, err = $("unlock-err");
+  err.textContent = "";
+  $("btn-unlock").disabled = true;
+  try {
+    if (!existingBlob){
+      if (pw.length < 12) throw new Error("La contraseña maestra debe tener al menos 12 caracteres.");
+      if (pw !== $("master2").value) throw new Error("Las contraseñas no coinciden.");
+      if (strength(pw).score < 3) throw new Error("La contraseña maestra es demasiado débil.");
+      vaultSalt = crypto.getRandomValues(new Uint8Array(16));
+      vaultKey = await deriveKey(pw, vaultSalt, CONFIG.pbkdf2Iterations);
+      vault = { entries: [] };
+      await persist();
+    } else {
+      vaultSalt = unb64(existingBlob.salt);
+      const key = await deriveKey(pw, vaultSalt, existingBlob.iter || CONFIG.pbkdf2Iterations);
+      try { vault = await decryptBlob(existingBlob, key); }
+      catch { throw new Error("Contraseña maestra incorrecta."); }
+      vaultKey = key;
+      if ((existingBlob.iter || 0) < CONFIG.pbkdf2Iterations){ vaultKey = await deriveKey(pw, vaultSalt, CONFIG.pbkdf2Iterations); await persist(); }
+    }
+    $("master").value = ""; $("master2").value = "";
+    $("storage-badge").textContent = CONFIG.storage === "drive" ? "☁ Google Drive" : "💻 Local";
+    screen("vault"); render(); resetIdle();
+  } catch (e){ err.textContent = e.message; }
+  finally { $("btn-unlock").disabled = false; }
+}
+
+function lock(goToUnlock = true){
+  vaultKey = null; vault = null; vaultSalt = null;
+  closeModals(); $("list").replaceChildren(); $("search").value = "";
+  clearTimeout(idleTimer);
+  if (goToUnlock && user) startTotp();
+}
+
+/* ===================== Bloqueo por inactividad ===================== */
+let idleTimer;
+function resetIdle(){
+  if (!vaultKey) return;
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { lock(); toast("Bóveda bloqueada por inactividad"); }, CONFIG.autoLockMinutes * 60000);
+}
+["mousemove","keydown","click","touchstart","scroll"].forEach(ev => document.addEventListener(ev, resetIdle, { passive:true }));
+
+/* ===================== Interfaz de la bóveda ===================== */
+function categories(){
+  const m = {};
+  vault.entries.forEach(e => { const c = e.cat || "General"; m[c] = (m[c]||0)+1; });
+  return Object.entries(m).sort((a,b)=>a[0].localeCompare(b[0]));
+}
+
+function render(){
+  if (!vault) return;
+  const cats = categories();
+  const catBox = $("cats");
+  catBox.replaceChildren(
+    el("div",{ class:"cat"+(currentCat==="__all"?" active":""), onclick:()=>{currentCat="__all";render();} },
+       el("span",{},"🗂 Todas"), el("span",{}, vault.entries.length)),
+    ...cats.map(([c,n]) => el("div",{ class:"cat"+(currentCat===c?" active":""), onclick:()=>{currentCat=c;render();} },
+       el("span",{},"📁 "+c), el("span",{},n)))
+  );
+  $("cat-list").replaceChildren(...cats.map(([c]) => el("option",{ value:c })));
+
+  const q = $("search").value.trim().toLowerCase();
+  const items = vault.entries
+    .filter(e => currentCat==="__all" || (e.cat||"General")===currentCat)
+    .filter(e => !q || [e.name,e.user,e.url,e.notes,e.cat].some(f => (f||"").toLowerCase().includes(q)))
+    .sort((a,b)=>a.name.localeCompare(b.name));
+
+  const list = $("list");
+  if (!items.length){
+    list.replaceChildren(el("div",{class:"empty"}, vault.entries.length ? "Sin resultados." : "Tu bóveda está vacía. Pulsa «＋ Nueva entrada» para añadir la primera."));
+    return;
+  }
+  list.replaceChildren(...items.map(e => {
+    const url = safeUrl(e.url);
+    const actions = el("div",{class:"actions"},
+      el("button",{class:"btn icon",title:"Copiar usuario",onclick:()=>copy(e.user,"Usuario")},"👤"),
+      el("button",{class:"btn icon",title:"Copiar contraseña",onclick:()=>copy(e.pass,"Contraseña")},"🔑"),
+      ...(url ? [el("button",{class:"btn icon",title:"Abrir URL",onclick:()=>window.open(url,"_blank","noopener,noreferrer")},"↗")] : []),
+      el("button",{class:"btn icon",title:"Editar",onclick:()=>openEntry(e.id)},"✎")
+    );
+    return el("div",{class:"item"},
+      el("div",{class:"avatar"}, (e.name[0]||"?").toUpperCase()),
+      el("div",{}, el("div",{class:"name"},e.name), el("div",{class:"sub"}, [e.user, e.url].filter(Boolean).join(" · ") || (e.cat||"General"))),
+      actions);
+  }));
+}
+
+/* ===================== Portapapeles ===================== */
+let clipTimer;
+async function copy(text, label){
+  if (!text) return toast(label + " vacío");
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(label + " copiado · se borrará en " + CONFIG.clipboardClearSeconds + " s");
+    clearTimeout(clipTimer);
+    clipTimer = setTimeout(async () => {
+      try { if ((await navigator.clipboard.readText()) === text) await navigator.clipboard.writeText(""); }
+      catch { try { await navigator.clipboard.writeText(""); } catch {} }
+    }, CONFIG.clipboardClearSeconds * 1000);
+  } catch { toast("No se pudo acceder al portapapeles"); }
+}
+
+/* ===================== Generador y fortaleza ===================== */
+const SETS = { lower:"abcdefghijkmnopqrstuvwxyz", upper:"ABCDEFGHJKLMNPQRSTUVWXYZ", digits:"23456789", symbols:"!@#$%^&*()-_=+[]{};:,.?/" };
+const SETS_FULL = { lower:"abcdefghijklmnopqrstuvwxyz", upper:"ABCDEFGHIJKLMNOPQRSTUVWXYZ", digits:"0123456789" };
+function randInt(max){ // sin sesgo de módulo
+  const lim = Math.floor(0x100000000 / max) * max, a = new Uint32Array(1);
+  do crypto.getRandomValues(a); while (a[0] >= lim);
+  return a[0] % max;
+}
+function generate(o){
+  const pools = Object.keys(SETS).filter(k => o[k]).map(k => o.noAmbiguous || k==="symbols" ? SETS[k] : SETS_FULL[k]);
+  if (!pools.length) return "";
+  const all = pools.join("");
+  const chars = pools.map(p => p[randInt(p.length)]);  // al menos uno de cada grupo
+  while (chars.length < o.length) chars.push(all[randInt(all.length)]);
+  for (let i = chars.length - 1; i > 0; i--){ const j = randInt(i+1); [chars[i],chars[j]] = [chars[j],chars[i]]; }
+  return chars.slice(0, o.length).join("");
+}
+function strength(pw){
+  if (!pw) return { score:0, bits:0, label:"" };
+  let pool = 0;
+  if (/[a-z]/.test(pw)) pool += 26; if (/[A-Z]/.test(pw)) pool += 26;
+  if (/\d/.test(pw)) pool += 10;    if (/[^A-Za-z0-9]/.test(pw)) pool += 32;
+  let bits = pw.length * Math.log2(pool || 1);
+  if (/(.)\1{2,}/.test(pw)) bits -= 10;
+  if (/^(password|contraseña|123456|qwerty|admin)/i.test(pw)) bits = Math.min(bits, 10);
+  const score = bits < 28 ? 0 : bits < 45 ? 1 : bits < 60 ? 2 : bits < 80 ? 3 : 4;
+  return { score, bits: Math.max(0, Math.round(bits)), label: ["Muy débil","Débil","Aceptable","Fuerte","Muy fuerte"][score] };
+}
+function paintMeter(barId, labelId, pw){
+  const s = strength(pw), colors = ["#f85149","#f85149","#d29922","#3fb950","#3fb950"];
+  $(barId).style.width = pw ? ((s.score+1)*20)+"%" : "0";
+  $(barId).style.background = colors[s.score];
+  $(labelId).textContent = pw ? `${s.label} · ~${s.bits} bits de entropía` : "";
+}
+function buildGenerator(container, onUse){
+  const o = { length:20, lower:true, upper:true, digits:true, symbols:true, noAmbiguous:true };
+  const out = el("input",{ class:"mono", readonly:"" });
+  const lenLbl = el("span",{}, o.length);
+  const range = el("input",{ type:"range", min:"8", max:"64", value:String(o.length) });
+  const regen = () => { out.value = generate(o); };
+  range.addEventListener("input", () => { o.length = +range.value; lenLbl.textContent = o.length; regen(); });
+  const chk = (k, txt) => { const c = el("input",{type:"checkbox"}); c.checked = o[k]; c.addEventListener("change",()=>{o[k]=c.checked;regen();}); return el("label",{},c,txt); };
+  container.replaceChildren(
+    el("div",{class:"row"}, out,
+      el("button",{class:"btn icon",title:"Regenerar",onclick:regen},"↻"),
+      onUse ? el("button",{class:"btn primary",onclick:()=>onUse(out.value)},"Usar")
+            : el("button",{class:"btn",onclick:()=>copy(out.value,"Contraseña")},"Copiar")),
+    el("div",{style:"display:flex;align-items:center;gap:10px;margin-top:10px"}, el("span",{},"Longitud:"), lenLbl, range),
+    el("div",{class:"opts"}, chk("lower","a-z"), chk("upper","A-Z"), chk("digits","0-9"), chk("symbols","!@#…"), chk("noAmbiguous","Sin ambiguos (l, 1, O, 0)"))
+  );
+  regen();
+}
+
+/* ===================== Modal de entrada ===================== */
+function openEntry(id){
+  editingId = id || null;
+  const e = id ? vault.entries.find(x => x.id === id) : {};
+  $("entry-title").textContent = id ? "Editar entrada" : "Nueva entrada";
+  $("e-name").value = e.name || ""; $("e-cat").value = e.cat || (currentCat!=="__all" ? currentCat : "");
+  $("e-user").value = e.user || ""; $("e-pass").value = e.pass || "";
+  $("e-url").value = e.url || "";   $("e-notes").value = e.notes || "";
+  $("e-pass").type = "password"; show("e-gen", false); show("e-delete", !!id); $("e-err").textContent = "";
+  paintMeter("e-meter","e-meter-label",$("e-pass").value);
+  show("modal-entry"); setTimeout(()=>$("e-name").focus(), 30);
+}
+async function saveEntry(){
+  const name = $("e-name").value.trim();
+  if (!name){ $("e-err").textContent = "El nombre es obligatorio."; return; }
+  const url = $("e-url").value.trim();
+  if (url && !safeUrl(url)){ $("e-err").textContent = "La URL debe empezar por http:// o https://"; return; }
+  const data = { name, cat: $("e-cat").value.trim() || "General", user: $("e-user").value, pass: $("e-pass").value,
+                 url, notes: $("e-notes").value, updated: new Date().toISOString() };
+  if (editingId) Object.assign(vault.entries.find(x => x.id === editingId), data);
+  else vault.entries.push({ id: crypto.randomUUID(), created: data.updated, ...data });
+  closeModals(); render(); await persist(); toast("Guardado");
+}
+async function deleteEntry(){
+  if (!editingId) return;
+  const e = vault.entries.find(x => x.id === editingId);
+  if (!confirm(`¿Eliminar «${e.name}»? Esta acción no se puede deshacer.`)) return;
+  vault.entries = vault.entries.filter(x => x.id !== editingId);
+  closeModals(); render(); await persist(); toast("Eliminada");
+}
+function closeModals(){ ["modal-entry","modal-gen","modal-changepw"].forEach(m => show(m,false)); $("e-pass").value=""; ["cp-old","cp-new","cp-new2"].forEach(i=>$(i).value=""); }
+
+/* ===================== Exportar / importar / cambiar contraseña ===================== */
+async function exportVault(){
+  const blob = await encryptVault();
+  const a = el("a",{ href: URL.createObjectURL(new Blob([JSON.stringify(blob,null,2)],{type:"application/json"})),
+                     download: "boveda-" + new Date().toISOString().slice(0,10) + ".json" });
+  a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+  toast("Copia cifrada exportada");
+}
+async function importVault(file){
+  try {
+    const blob = JSON.parse(await file.text());
+    if (!blob.salt || !blob.iv || !blob.data) throw new Error("Archivo no válido.");
+    const pw = prompt("Contraseña maestra con la que se exportó la copia:");
+    if (pw === null) return;
+    const key = await deriveKey(pw, unb64(blob.salt), blob.iter || CONFIG.pbkdf2Iterations);
+    let imported;
+    try { imported = await decryptBlob(blob, key); } catch { throw new Error("Contraseña incorrecta o copia de otro usuario."); }
+    const ids = new Set(vault.entries.map(e => e.id)); let n = 0;
+    imported.entries.forEach(e => { if (!ids.has(e.id)){ vault.entries.push(e); n++; } });
+    render(); await persist(); toast(`${n} entradas importadas`);
+  } catch (e){ toast("⚠ " + e.message, 4000); }
+  finally { $("import-file").value = ""; }
+}
+async function changeMaster(){
+  const err = $("cp-err"); err.textContent = "";
+  try {
+    const cur = await loadBlob();
+    const oldKey = await deriveKey($("cp-old").value, unb64(cur.salt), cur.iter || CONFIG.pbkdf2Iterations);
+    try { await decryptBlob(cur, oldKey); } catch { throw new Error("La contraseña actual no es correcta."); }
+    const np = $("cp-new").value;
+    if (np.length < 12) throw new Error("Mínimo 12 caracteres.");
+    if (np !== $("cp-new2").value) throw new Error("Las contraseñas no coinciden.");
+    if (strength(np).score < 3) throw new Error("La nueva contraseña es demasiado débil.");
+    vaultSalt = crypto.getRandomValues(new Uint8Array(16));
+    vaultKey = await deriveKey(np, vaultSalt, CONFIG.pbkdf2Iterations);
+    await persist(); closeModals(); toast("Contraseña maestra cambiada");
+  } catch (e){ err.textContent = e.message; }
+}
+
+/* ===================== Eventos ===================== */
+$("btn-login").onclick = login;
+$("btn-unlock").onclick = unlock;
+$("master").onkeydown = e => { if (e.key==="Enter") existingBlob ? unlock() : $("master2").focus(); };
+$("master").oninput = () => paintMeter("master-meter","master-meter-label",$("master").value);
+$("master2").onkeydown = e => { if (e.key==="Enter") unlock(); };
+$("btn-logout-1").onclick = logout;
+$("btn-logout-2").onclick = logout;
+$("btn-totp").onclick = submitTotp;
+$("totp-code").onkeydown = e => { if (e.key==="Enter") submitTotp(); };
+$("totp-lost").onclick = resetTotp;
+$("btn-logout").onclick = logout;
+$("btn-lock").onclick = () => lock();
+$("btn-add").onclick = () => openEntry();
+$("search").oninput = render;
+$("e-save").onclick = saveEntry;
+$("e-cancel").onclick = closeModals;
+$("e-delete").onclick = deleteEntry;
+$("e-toggle").onclick = () => { $("e-pass").type = $("e-pass").type==="password" ? "text" : "password"; };
+$("e-pass").oninput = () => paintMeter("e-meter","e-meter-label",$("e-pass").value);
+$("e-gen-toggle").onclick = () => {
+  const box = $("e-gen"), open = box.classList.contains("hidden");
+  show("e-gen", open);
+  if (open) buildGenerator(box, v => { $("e-pass").value = v; $("e-pass").type="text"; paintMeter("e-meter","e-meter-label",v); show("e-gen",false); });
+};
+$("tool-gen").onclick = () => { buildGenerator($("gen-standalone")); show("modal-gen"); };
+$("gen-close").onclick = closeModals;
+$("tool-export").onclick = exportVault;
+$("tool-import").onclick = () => $("import-file").click();
+$("import-file").onchange = e => e.target.files[0] && importVault(e.target.files[0]);
+$("tool-changepw").onclick = () => { $("cp-err").textContent=""; show("modal-changepw"); };
+$("cp-cancel").onclick = closeModals;
+$("cp-save").onclick = changeMaster;
+document.querySelectorAll(".overlay").forEach(o => o.addEventListener("mousedown", e => { if (e.target === o) closeModals(); }));
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") closeModals();
+  if (e.ctrlKey && e.key.toLowerCase() === "l" && vaultKey){ e.preventDefault(); lock(); }
+});
+// Bloquea al ocultar la pestaña durante más de 1 minuto
+let hiddenAt = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) hiddenAt = Date.now();
+  else if (vaultKey && Date.now() - hiddenAt > 60000) lock();
+});
+
+/* ===================== App instalable (PWA) ===================== */
+let installEvt = null;
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; show("btn-install"); });
+window.addEventListener("appinstalled", () => { installEvt = null; show("btn-install", false); toast("App instalada"); });
+$("btn-install").onclick = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; show("btn-install", false); };
+if ("serviceWorker" in navigator && window.isSecureContext){
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+
+if (!window.isSecureContext){
+  document.body.innerHTML = "<div class='center'><div class='card'><h1>Se requiere HTTPS</h1><p>Esta app usa Web Crypto y Google Identity Services, que solo funcionan en https:// o en http://localhost.</p></div></div>";
+} else if (window.google && google.accounts) { initGoogle(); }
+</script>
+</body>
+</html>

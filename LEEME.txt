@@ -1,0 +1,50 @@
+BÓVEDA DE CONTRASEÑAS — APP PARA MAC Y WINDOWS
+================================================
+
+Contenido de la carpeta
+  index.html            La app (aquí va tu ID de cliente de Google)
+  manifest.webmanifest  Hace que se pueda instalar como app
+  sw.js                 Permite que abra rápido y funcione como app
+  icons/                Iconos del Dock / barra de tareas
+
+1) PON TU ID DE CLIENTE
+   Abre index.html con un editor de texto, busca "googleClientId"
+   y pega tu ID entre las comillas. Guarda.
+
+2) PUBLÍCALA CON HTTPS (una sola vez, gratis: GitHub Pages)
+   a. Crea una cuenta en https://github.com
+   b. Botón "+" > "New repository". Nombre: boveda. Público. "Create repository".
+   c. "uploading an existing file": arrastra TODO el contenido de esta carpeta
+      (index.html, manifest.webmanifest, sw.js y la carpeta icons). "Commit changes".
+   d. Settings > Pages > Source: "Deploy from a branch" > Branch: main / (root) > Save.
+   e. En 1-2 minutos tendrás la dirección:  https://TU-USUARIO.github.io/boveda/
+
+   Nota: el código queda visible públicamente, pero NO contiene contraseñas
+   ni secretos. El ID de cliente de Google no es secreto. Tus contraseñas
+   viven cifradas en tu Google Drive.
+
+3) AUTORIZA LA NUEVA DIRECCIÓN EN GOOGLE CLOUD
+   APIs y servicios > Credenciales > tu ID de cliente >
+   Orígenes de JavaScript autorizados > Agregar URI:
+       https://TU-USUARIO.github.io
+   (sin "/boveda" y sin barra final). Guarda y espera ~5-10 minutos.
+   Puedes dejar también http://localhost:8080 para pruebas.
+
+4) INSTÁLALA EN CADA EQUIPO
+   Windows (Chrome o Edge):
+     Abre la dirección > botón "Instalar como app" en la pantalla de inicio,
+     o el icono de instalar en la barra de direcciones.
+     Queda en el menú Inicio y puedes anclarla a la barra de tareas.
+   Mac (Chrome o Edge):
+     Igual que en Windows. Queda en Aplicaciones / Launchpad y en el Dock.
+   Mac (Safari, macOS 14 o superior):
+     Menú Archivo > "Añadir al Dock".
+
+ACTUALIZACIONES
+   Si cambias algo, sube de nuevo los archivos a GitHub. La app instalada
+   se actualiza sola la próxima vez que la abras con conexión.
+
+IMPORTANTE
+   - La contraseña maestra no se puede recuperar. Exporta copias cifradas.
+   - Activa la verificación en dos pasos en tu cuenta de Google.
+   - Necesita Internet para iniciar sesión y leer/guardar en Google Drive.
