@@ -70,7 +70,9 @@ function initGoogle(){
       accessToken = resp.access_token; tokenExpiry = Date.now() + (resp.expires_in - 60) * 1000;
       w && w.resolve(accessToken);
     },
-    error_callback: err => { const w = tokenWaiter; tokenWaiter = null; w && w.reject(new Error(err.type === "popup_closed" ? "Inicio de sesión cancelado." : (err.message || err.type))); }
+    error_callback: err => { const w = tokenWaiter; tokenWaiter = null; w && w.reject(new Error(err.type === "popup_closed" ? "Inicio de sesión cancelado."
+        : err.type === "popup_failed_to_open" ? "El navegador bloqueó la ventana de Google. Permite las ventanas emergentes para esta página (icono en la barra de direcciones) y vuelve a intentarlo."
+        : (err.message || err.type))); }
   });
 }
 function requestToken(prompt){
@@ -79,9 +81,23 @@ function requestToken(prompt){
     tokenClient.requestAccessToken({ prompt, hint: user ? user.email : undefined });
   });
 }
+// La ventana de Google solo puede abrirse justo después de un clic: si no, el navegador la bloquea.
+function tokenFresh(marginMs = 0){ return !!accessToken && Date.now() < tokenExpiry - marginMs; }
+function canOpenPopup(){ return !navigator.userActivation || navigator.userActivation.isActive; }
 async function getToken(){
-  if (accessToken && Date.now() < tokenExpiry) return accessToken;
-  return requestToken("");
+  if (tokenFresh()) return accessToken;
+  if (canOpenPopup()) return requestToken("");
+  const e = new Error("Tu sesión de Google ha caducado. Pulsa «Reconectar con Google» para continuar.");
+  e.name = "AuthExpired"; showReconnect(); throw e;
+}
+function showReconnect(){ show("btn-reconnect", !!vault); }
+async function reconnect(){
+  try {
+    await requestToken("");
+    show("btn-reconnect", false);
+    if (vault && await persist()) toast("Reconectado. Cambios guardados.");
+    else toast("Reconectado con Google.");
+  } catch (e){ toast("⚠ " + e.message, 6000); }
 }
 
 async function login(){
@@ -438,13 +454,17 @@ async function prepareUnlock(){
   screen("unlock");
   $("unlock-err").textContent = ""; $("master").value = ""; $("master2").value = ""; $("recovery-code").value = "";
   loadFailed = false;
+  let loadErr = null;
   try { existingBlob = await loadBlob(); }
-  catch (e){ existingBlob = null; loadFailed = true; }
+  catch (e){ existingBlob = null; loadFailed = true; loadErr = e; }
   if (loadFailed){
     // Un error de lectura NUNCA se trata como "no hay bóveda": no se ofrece crear ni se escribe nada.
-    $("unlock-title").textContent = "No se pudo abrir la bóveda";
-    $("unlock-desc").textContent = "Google Drive no respondió. Tus datos no se han modificado. Comprueba la conexión y pulsa Reintentar.";
-    $("btn-unlock").textContent = "Reintentar";
+    const expired = !!(loadErr && loadErr.name === "AuthExpired");
+    $("unlock-title").textContent = expired ? "Tu sesión de Google ha caducado" : "No se pudo abrir la bóveda";
+    $("unlock-desc").textContent = expired
+      ? "Por seguridad, la sesión con Google dura una hora. Pulsa el botón para renovarla; tus datos no se han modificado."
+      : "Google Drive no respondió. Tus datos no se han modificado. Comprueba la conexión y pulsa Reintentar.";
+    $("btn-unlock").textContent = expired ? "Reconectar con Google" : "Reintentar";
     show("master-wrap", false); show("master2-wrap", false); show("recovery-wrap", false); show("recovery-link", false);
     return;
   }
@@ -473,6 +493,11 @@ async function prepareUnlock(){
 let loadFailed = false, lastRev = 0, backupDone = false;
 async function unlock(){
   if (loadFailed) return prepareUnlock();
+  const passkeyBlob = !!(existingBlob && existingBlob.v === 2 && existingBlob.mode === "passkey");
+  if (!passkeyBlob && !tokenFresh(5 * 60000)){
+    // renovar la sesión de Google desde este clic (si no, el guardado posterior no podría abrir la ventana)
+    try { await requestToken(""); } catch (e){ $("unlock-err").textContent = e.message; return; }
+  }
   const pw = $("master").value, err = $("unlock-err");
   err.textContent = "";
   $("btn-unlock").disabled = true;
@@ -598,6 +623,12 @@ function openPasskeys(){
 }
 async function onAddPasskey(){
   const err = $("pk-err"); err.textContent = "";
+  if (!tokenFresh(5 * 60000)){
+    // la ventana de Google y la de la llave necesitan cada una su propio clic
+    try { await requestToken(""); } catch (e){ err.textContent = e.message; return; }
+    err.textContent = "Sesión de Google renovada. Pulsa de nuevo «Registrar llave de acceso».";
+    return;
+  }
   const label = $("pk-label").value.trim() || defaultLabel();
   $("pk-add").disabled = true;
   try {
@@ -940,6 +971,7 @@ $("rc-download").onclick = () => {
   const a = el("a",{ href: URL.createObjectURL(new Blob([txt],{type:"text/plain"})), download: "boveda-codigo-recuperacion.txt" });
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
+$("btn-reconnect").onclick = reconnect;
 $("pw-ok").onclick = () => finishPassword($("pw-input").value);
 $("pw-cancel").onclick = () => finishPassword(null);
 $("pw-input").onkeydown = e => { if (e.key === "Enter") finishPassword($("pw-input").value); };

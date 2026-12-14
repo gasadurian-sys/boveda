@@ -1,50 +1,46 @@
-BÓVEDA DE CONTRASEÑAS — APP PARA MAC Y WINDOWS
-================================================
+BÓVEDA DE CONTRASEÑAS v4 — APP PARA MAC Y WINDOWS
+==================================================
 
 Contenido de la carpeta
-  index.html            La app (aquí va tu ID de cliente de Google)
-  manifest.webmanifest  Hace que se pueda instalar como app
+  index.html            Página de la app
+  app.js                Código de la app (aquí van tu ID de cliente y tu correo)
   sw.js                 Permite que abra rápido y funcione como app
+  manifest.webmanifest  Hace que se pueda instalar como app
   icons/                Iconos del Dock / barra de tareas
+  _headers              Cabeceras de seguridad para Cloudflare Pages o Netlify
+                        (GitHub Pages lo ignora; puedes subirlo igual)
 
-1) PON TU ID DE CLIENTE
-   Abre index.html con un editor de texto, busca "googleClientId"
-   y pega tu ID entre las comillas. Guarda.
+QUÉ CAMBIA EN LA v4
+  La bóveda se cifra con una clave aleatoria que solo se abre con:
+    · tu contraseña maestra + tu LLAVE DE ACCESO (passkey o llave física), o
+    · tu contraseña maestra + tu CÓDIGO DE RECUPERACIÓN.
+  Robar solo la contraseña (o solo la llave) ya no sirve para abrirla.
+  En este modo ya no se usa el código de 6 dígitos y su secreto se borra de Drive.
 
-2) PUBLÍCALA CON HTTPS (una sola vez, gratis: GitHub Pages)
-   a. Crea una cuenta en https://github.com
-   b. Botón "+" > "New repository". Nombre: boveda. Público. "Create repository".
-   c. "uploading an existing file": arrastra TODO el contenido de esta carpeta
-      (index.html, manifest.webmanifest, sw.js y la carpeta icons). "Commit changes".
-   d. Settings > Pages > Source: "Deploy from a branch" > Branch: main / (root) > Save.
-   e. En 1-2 minutos tendrás la dirección:  https://TU-USUARIO.github.io/boveda/
+PARA ACTUALIZAR DESDE LA v3
+  1. Exporta una copia cifrada desde la app actual (⬇️ Exportar), por si acaso.
+  2. En app.js de esta carpeta comprueba googleClientId y allowedEmails
+     (ya vienen con tus datos).
+  3. Sube a GitHub: index.html, app.js, sw.js y _headers (Add file > Upload files).
+  4. Abre la app y pulsa Ctrl+Shift+R (Cmd+Shift+R en Mac).
+  5. Desbloquea como siempre: la bóveda se convierte sola al formato nuevo
+     (la versión anterior queda en boveda.bak.json en tu Drive).
+  6. Acepta "Configurar ahora" y registra tu llave de acceso.
+  7. GUARDA EL CÓDIGO DE RECUPERACIÓN fuera de la bóveda (papel, caja fuerte).
 
-   Nota: el código queda visible públicamente, pero NO contiene contraseñas
-   ni secretos. El ID de cliente de Google no es secreto. Tus contraseñas
-   viven cifradas en tu Google Drive.
-
-3) AUTORIZA LA NUEVA DIRECCIÓN EN GOOGLE CLOUD
-   APIs y servicios > Credenciales > tu ID de cliente >
-   Orígenes de JavaScript autorizados > Agregar URI:
-       https://TU-USUARIO.github.io
-   (sin "/boveda" y sin barra final). Guarda y espera ~5-10 minutos.
-   Puedes dejar también http://localhost:8080 para pruebas.
-
-4) INSTÁLALA EN CADA EQUIPO
-   Windows (Chrome o Edge):
-     Abre la dirección > botón "Instalar como app" en la pantalla de inicio,
-     o el icono de instalar en la barra de direcciones.
-     Queda en el menú Inicio y puedes anclarla a la barra de tareas.
-   Mac (Chrome o Edge):
-     Igual que en Windows. Queda en Aplicaciones / Launchpad y en el Dock.
-   Mac (Safari, macOS 14 o superior):
-     Menú Archivo > "Añadir al Dock".
-
-ACTUALIZACIONES
-   Si cambias algo, sube de nuevo los archivos a GitHub. La app instalada
-   se actualiza sola la próxima vez que la abras con conexión.
+QUÉ LLAVE USAR
+  · Passkey de Google Password Manager (Chrome): se sincroniza entre tu Mac y tu
+    Windows con la misma cuenta de Google. La opción más cómoda.
+  · iCloud Keychain (Safari / Chrome en Mac).
+  · Llave física FIDO2 con PRF/hmac-secret (por ejemplo, YubiKey 5).
+  Si una llave no es compatible, la app lo avisa y no cambia nada.
+  Puedes registrar varias (🔑 Llaves de acceso), por ejemplo una por equipo.
 
 IMPORTANTE
-   - La contraseña maestra no se puede recuperar. Exporta copias cifradas.
-   - Activa la verificación en dos pasos en tu cuenta de Google.
-   - Necesita Internet para iniciar sesión y leer/guardar en Google Drive.
+  - La contraseña maestra no se puede recuperar. Si pierdes la llave Y el código
+    de recuperación, tampoco: la bóveda se pierde.
+  - Las llaves quedan ligadas a la dirección gasadurian-sys.github.io. Si cambias
+    de alojamiento, entra con el código de recuperación y registra llaves nuevas.
+  - Actualiza la app en todos tus equipos: las versiones antiguas no pueden leer
+    el formato nuevo (no lo estropean, solo muestran un error).
+  - Mantén el doble factor en Google y en GitHub.
