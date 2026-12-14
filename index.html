@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/ https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/; connect-src https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com; frame-src https://accounts.google.com; img-src 'self' data: https://*.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/; connect-src https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com; frame-src https://accounts.google.com; img-src 'self' data: https://*.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Bóveda de contraseñas</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -14,9 +14,6 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Bóveda">
 <script id="gis" src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"
-        integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k"
-        crossorigin="anonymous"></script>
 <style id="anti-clickjack">body{display:none!important}</style>
 <style>
   :root{
@@ -111,28 +108,6 @@
     <button id="btn-install" class="btn block hidden">⬇ Instalar como app en este equipo</button>
     <div id="login-err" class="err"></div>
     <div id="config-warn" class="info hidden"></div>
-  </div>
-</section>
-
-<!-- ===================== PANTALLA 1b: SEGUNDO FACTOR (TOTP) ===================== -->
-<section id="screen-totp" class="center hidden">
-  <div class="card">
-    <div class="logo">📱</div>
-    <h1 id="totp-title">Verificación en dos pasos</h1>
-    <p id="totp-desc"></p>
-    <div id="totp-enroll" class="hidden">
-      <div class="qr">
-        <img id="totp-qr" alt="Código QR para la app de autenticación">
-        <div style="font-size:12px;color:var(--muted)">¿No puedes escanear? Introduce esta clave:</div>
-        <div id="totp-secret" class="mono" style="font-size:13px;word-break:break-all;text-align:center"></div>
-      </div>
-    </div>
-    <label for="totp-code">Código de 6 dígitos</label>
-    <input id="totp-code" class="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000">
-    <button id="btn-totp" class="btn primary block">Verificar</button>
-    <div id="totp-err" class="err"></div>
-    <button id="totp-lost" class="link hidden">He perdido mi app de autenticación</button>
-    <button id="btn-logout-2" class="btn block">Cerrar sesión de Google</button>
   </div>
 </section>
 
@@ -249,16 +224,6 @@
     <label for="cp-new2">Repite la nueva contraseña</label><input id="cp-new2" type="password" autocomplete="new-password">
     <div class="modal-foot"><button id="cp-cancel" class="btn">Cancelar</button><button id="cp-save" class="btn primary">Cambiar</button></div>
     <div id="cp-err" class="err"></div>
-  </div>
-</div>
-
-<!-- ===================== MODAL MEJORA DE SEGURIDAD ===================== -->
-<div id="modal-upgrade" class="overlay hidden">
-  <div class="modal">
-    <h2>Protege tu bóveda con una llave de acceso</h2>
-    <p class="info" style="font-size:13px">Ahora mismo basta tu contraseña maestra para descifrar la bóveda. Con una llave de acceso (passkey de Google o iCloud, o una llave física como YubiKey) harán falta <b>la contraseña y la llave</b>: aunque alguien robe tu contraseña, no podrá abrirla.</p>
-    <p class="info" style="font-size:13px">Recibirás también un código de recuperación para el caso de perder la llave.</p>
-    <div class="modal-foot"><button id="up-later" class="btn">Más tarde</button><button id="up-now" class="btn primary">Configurar ahora</button></div>
   </div>
 </div>
 

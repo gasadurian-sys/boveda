@@ -12,11 +12,9 @@ const CONFIG = {
   googleClientId: "93661487734-rtjgmg0rm7sb51gkouf0b3dnodcm7jp1.apps.googleusercontent.com", // ID de cliente OAuth (Aplicación web)
   allowedEmails: ["asadurian.gaston@gmail.com"],          // Opcional: limita el acceso, p. ej. ["tu.correo@gmail.com"]. Vacío = cualquier cuenta
   storage: "drive",           // "drive" (carpeta oculta de la app en tu Google Drive) o "local" (este navegador)
-  issuer: "Boveda",           // Nombre que verás en tu app de autenticación
   autoLockMinutes: 5,
   clipboardClearSeconds: 30,
-  pbkdf2Iterations: 600000,
-  maxTotpAttempts: 5          // Intentos fallidos antes de bloqueo temporal
+  pbkdf2Iterations: 600000
 };
 
 /* ===================== Utilidades ===================== */
@@ -26,7 +24,7 @@ const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const show = (id, on = true) => $(id).classList.toggle("hidden", !on);
 function toast(msg, ms = 2200){ const t=$("toast"); t.textContent=msg; show("toast"); clearTimeout(toast._t); toast._t=setTimeout(()=>show("toast",false),ms); }
-function showScreen(name){ ["login","totp","unlock","vault"].forEach(s => show("screen-"+s, s===name)); }
+function showScreen(name){ ["login","unlock","vault"].forEach(s => show("screen-"+s, s===name)); }
 function el(tag, props = {}, ...children){
   const e = document.createElement(tag);
   for (const [k,v] of Object.entries(props)){
@@ -44,8 +42,6 @@ let tokenClient = null, accessToken = null, tokenExpiry = 0;
 let user = null;          // { sub, email, name }
 let vaultKey = null, vaultSalt = null, vault = null;
 let currentCat = "__all", editingId = null;
-let mfaState = null;      // { secret, lastCounter, enrolled }
-let pendingSecret = null; // secreto TOTP en proceso de alta
 
 /* ===================== Google Identity Services ===================== */
 const SCOPES = ["openid","email","profile"].concat(CONFIG.storage === "drive" ? ["https://www.googleapis.com/auth/drive.appdata"] : []).join(" ");
@@ -118,7 +114,7 @@ async function login(){
 }
 function revokeToken(){ if (accessToken){ try { google.accounts.oauth2.revoke(accessToken, ()=>{}); } catch {} } accessToken = null; tokenExpiry = 0; }
 function logout(){
-  lock(false); revokeToken(); user = null; mfaState = null; pendingSecret = null;
+  lock(false); revokeToken(); user = null;
   showScreen("login");
 }
 
@@ -155,96 +151,42 @@ async function writeFile(name, obj){
   }
   if (!r.ok) throw new Error("No se pudo guardar en Google Drive (" + r.status + ")");
 }
+// Borra las versiones anteriores que Google Drive guarda de un archivo (hasta 30 días).
+async function purgeRevisions(name){
+  if (CONFIG.storage !== "drive") return;
+  const id = await driveFind(name); if (!id) return;
+  const h = { Authorization:"Bearer " + await getToken() };
+  const r = await fetch(`${DRIVE}/${id}/revisions?fields=revisions(id)`, { headers:h });
+  if (!r.ok) throw new Error("Google Drive: " + r.status);
+  const revs = (await r.json()).revisions || [];
+  for (const v of revs.slice(0, -1)){   // la última es la actual y no se puede borrar
+    const d = await fetch(`${DRIVE}/${id}/revisions/${v.id}`, { method:"DELETE", headers:h });
+    if (!d.ok && d.status !== 404) throw new Error("Google Drive: " + d.status);
+  }
+}
+// Retira restos de versiones anteriores que solo pedían la contraseña: secreto TOTP, copia sin llave y versiones antiguas en Drive.
+async function retireLegacy(force = false){
+  if (CONFIG.storage !== "drive" && !force) return;
+  try {
+    let dirty = force;
+    const mfa = await readFile("mfa.json").catch(() => null);
+    if (mfa && (mfa.secret || mfa.enrolled)){ await writeFile("mfa.json", { enrolled:false, retired:"passkey", at: new Date().toISOString() }); dirty = true; }
+    const bak = await readFile("boveda.bak.json").catch(() => null);
+    if (bak && !(bak.v === 2 && bak.mode === "passkey")){ const cur = await loadBlob(); if (cur && cur.mode === "passkey"){ await writeFile("boveda.bak.json", cur); dirty = true; } }
+    const flag = "purged-v43:" + user.sub;
+    if (dirty || !localStorage.getItem(flag)){
+      for (const n of ["boveda.json","boveda.bak.json","mfa.json"]) await purgeRevisions(n);
+      try { localStorage.setItem(flag, new Date().toISOString()); } catch {}
+    }
+  } catch (e){ console.warn("Limpieza de versiones antiguas pendiente:", e.message); }
+}
 const loadBlob = () => readFile("boveda.json");
 const saveBlob = blob => writeFile("boveda.json", blob);
 
-/* ===================== Segundo factor: TOTP (RFC 6238) ===================== */
+/* ===================== Base32 (códigos de recuperación) ===================== */
 const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 function base32Encode(bytes){ let bits = 0, val = 0, out = ""; for (const b of bytes){ val = (val << 8) | b; bits += 8; while (bits >= 5){ out += B32[(val >>> (bits - 5)) & 31]; bits -= 5; } } if (bits > 0) out += B32[(val << (5 - bits)) & 31]; return out; }
 function base32Decode(s){ s = s.replace(/=+$/,"").toUpperCase(); let bits = 0, val = 0; const out = []; for (const c of s){ const i = B32.indexOf(c); if (i < 0) continue; val = (val << 5) | i; bits += 5; if (bits >= 8){ out.push((val >>> (bits - 8)) & 255); bits -= 8; } } return new Uint8Array(out); }
-async function totpAt(secretB32, counter){
-  const key = await crypto.subtle.importKey("raw", base32Decode(secretB32), { name:"HMAC", hash:"SHA-1" }, false, ["sign"]);
-  const msg = new ArrayBuffer(8); new DataView(msg).setUint32(4, counter); new DataView(msg).setUint32(0, Math.floor(counter / 2**32));
-  const h = new Uint8Array(await crypto.subtle.sign("HMAC", key, msg));
-  const o = h[h.length - 1] & 15;
-  const n = ((h[o] & 127) << 24) | (h[o+1] << 16) | (h[o+2] << 8) | h[o+3];
-  return String(n % 1e6).padStart(6, "0");
-}
-async function verifyTotp(secretB32, code, lastCounter = -1){
-  if (!/^\d{6}$/.test(code)) return null;
-  const now = Math.floor(Date.now() / 30000);
-  for (const d of [0, -1, 1]){        // tolerancia de ±30 s
-    const c = now + d;
-    if (c <= lastCounter) continue;   // impide reutilizar un código ya usado
-    if (await totpAt(secretB32, c) === code) return c;
-  }
-  return null;
-}
-
-async function startTotp(){
-  showScreen("totp"); $("totp-err").textContent = ""; $("totp-code").value = "";
-  try { mfaState = await readFile("mfa.json"); }
-  catch (e){ $("totp-err").textContent = "No se pudo leer la configuración MFA: " + e.message; return; }
-  const enrolled = !!(mfaState && mfaState.enrolled);
-  show("totp-enroll", !enrolled); show("totp-lost", enrolled);
-  $("totp-title").textContent = enrolled ? "Verificación en dos pasos" : "Configura tu segundo factor";
-  $("totp-desc").textContent = enrolled
-    ? "Introduce el código de 6 dígitos de tu app de autenticación."
-    : "Escanea el código QR con Google Authenticator, Microsoft Authenticator u otra app TOTP y escribe el código que aparece.";
-  if (!enrolled){
-    pendingSecret = base32Encode(crypto.getRandomValues(new Uint8Array(20)));
-    const label = encodeURIComponent(CONFIG.issuer + ":" + user.email);
-    const uri = `otpauth://totp/${label}?secret=${pendingSecret}&issuer=${encodeURIComponent(CONFIG.issuer)}&algorithm=SHA1&digits=6&period=30`;
-    const qr = qrcode(0, "M"); qr.addData(uri); qr.make();
-    $("totp-qr").src = qr.createDataURL(5, 2);
-    $("totp-secret").textContent = pendingSecret.match(/.{1,4}/g).join(" ");
-  }
-  setTimeout(() => $("totp-code").focus(), 50);
-}
-
-const lockKey = () => "totp-lock:" + user.sub;
-function getLock(){ try { return JSON.parse(localStorage.getItem(lockKey())) || { fails:0, until:0 }; } catch { return { fails:0, until:0 }; } }
-function setLock(l){ try { localStorage.setItem(lockKey(), JSON.stringify(l)); } catch {} }
-async function submitTotp(){
-  const err = $("totp-err"), code = $("totp-code").value.replace(/\s/g,"");
-  err.textContent = "";
-  let { fails: totpFails, until: totpBlockedUntil } = getLock();   // H5: el contador sobrevive a recargas
-  if (Date.now() < totpBlockedUntil){ err.textContent = `Demasiados intentos. Espera ${Math.ceil((totpBlockedUntil-Date.now())/1000)} s.`; return; }
-  const enrolled = !!(mfaState && mfaState.enrolled);
-  const secret = enrolled ? mfaState.secret : pendingSecret;
-  const counter = await verifyTotp(secret, code, enrolled ? mfaState.lastCounter : -1);
-  if (counter === null){
-    totpFails++;
-    if (totpFails >= CONFIG.maxTotpAttempts){ totpBlockedUntil = Date.now() + 60000 * 2 ** Math.min(10, totpFails - CONFIG.maxTotpAttempts); }
-    setLock({ fails: totpFails, until: totpBlockedUntil });
-    err.textContent = "Código incorrecto o caducado."; $("totp-code").select(); return;
-  }
-  setLock({ fails:0, until:0 });
-  mfaState = { enrolled: true, secret, lastCounter: counter, created: (mfaState && mfaState.created) || new Date().toISOString() };
-  try { await writeFile("mfa.json", mfaState); } catch (e){ err.textContent = e.message; return; }
-  pendingSecret = null; $("totp-code").value = "";
-  totpPassed = true;
-  await prepareUnlock();
-}
-
-// Recuperación: si pierdes el autenticador, demuestras que conoces la contraseña maestra y vuelves a darlo de alta.
-async function resetTotp(){
-  const pw = await askPassword("Volver a configurar el autenticador", "Introduce tu contraseña maestra:");
-  if (pw === null) return;
-  try {
-    const blob = await loadBlob();
-    if (!blob) throw new Error("No hay bóveda creada.");
-    if (blob.v === 2){
-      if (blob.mode === "passkey") throw new Error("Tu bóveda usa llave de acceso: no necesita el código de 6 dígitos.");
-      await openV2(blob, pw);
-    } else {
-      const key = await deriveKey(pw, unb64(blob.salt), blob.iter || CONFIG.pbkdf2Iterations);
-      await decryptBlob(blob, key);
-    }
-    mfaState = null; await writeFile("mfa.json", { enrolled:false });
-    toast("Contraseña verificada. Configura de nuevo tu autenticador."); await startTotp();
-  } catch (e){ $("totp-err").textContent = /bóveda|llave/.test(e.message) ? e.message : "Contraseña maestra incorrecta."; }
-}
 
 /* ===================== Criptografía (Web Crypto) ===================== */
 /*  Formato v2 (boveda.json):
@@ -441,15 +383,10 @@ async function persistNow(){
 }
 
 /* ===================== Desbloqueo ===================== */
-let existingBlob = null, totpPassed = false, recoveryMode = false, upgradeOffered = false;
+let existingBlob = null, recoveryMode = false;
 
-// Tras el login de Google: si la bóveda usa llave de acceso, el segundo factor ES la llave (no hace falta TOTP).
-async function afterLogin(){
-  let blob = null;
-  try { blob = await loadBlob(); } catch { return prepareUnlock(); }
-  if (blob && blob.v === 2 && blob.mode === "passkey") return prepareUnlock();
-  return startTotp();
-}
+// Tras el login de Google: el segundo factor es siempre la llave de acceso (o el código de recuperación).
+function afterLogin(){ return prepareUnlock(); }
 
 async function prepareUnlock(){
   showScreen("unlock");
@@ -470,19 +407,18 @@ async function prepareUnlock(){
     return;
   }
   const passkeyMode = !!(existingBlob && existingBlob.v === 2 && existingBlob.mode === "passkey");
-  if (!passkeyMode && !totpPassed) return startTotp();   // sin llave de acceso, el segundo factor es el TOTP
   show("master-wrap");
   const isNew = !existingBlob;
   $("unlock-title").textContent = isNew ? "Crear bóveda" : "Desbloquear bóveda";
   $("unlock-desc").textContent = isNew
-    ? "Es la primera vez que entras. Elige una contraseña maestra (mínimo 12 caracteres) para cifrar tu bóveda."
+    ? "Es la primera vez que entras. Elige una contraseña maestra (mínimo 12 caracteres); después registrarás una llave de acceso, obligatoria para abrir la bóveda."
     : passkeyMode
       ? (recoveryMode ? "Introduce tu contraseña maestra y tu código de recuperación." : "Introduce tu contraseña maestra y después confirma con tu llave de acceso.")
-      : "Introduce tu contraseña maestra para descifrar la bóveda.";
-  $("btn-unlock").textContent = isNew ? "Crear bóveda" : passkeyMode ? (recoveryMode ? "Desbloquear con código" : "Desbloquear con llave de acceso") : "Desbloquear";
+      : "Esta bóveda se creó con una versión anterior. Introduce tu contraseña maestra: a continuación registrarás una llave de acceso, que será obligatoria desde ahora.";
+  $("btn-unlock").textContent = isNew ? "Crear bóveda y registrar llave" : passkeyMode ? (recoveryMode ? "Desbloquear con código" : "Desbloquear con llave de acceso") : "Desbloquear y registrar llave";
   $("mfa-badge").replaceChildren(passkeyMode
     ? el("span",{class:"badge"},"🔑 Contraseña + llave de acceso (cifrado de doble factor)")
-    : el("span",{class:"badge warn"},"⚠ Segundo factor solo por código de 6 dígitos: activa una llave de acceso"));
+    : el("span",{class:"badge warn"},"🔑 Se pedirá registrar una llave de acceso"));
   $("master").autocomplete = isNew ? "new-password" : "current-password";
   show("master2-wrap", isNew);
   show("recovery-wrap", passkeyMode && recoveryMode);
@@ -498,11 +434,14 @@ async function unlock(){
   if (!passkeyBlob && !tokenFresh(5 * 60000)){
     // renovar la sesión de Google desde este clic (si no, el guardado posterior no podría abrir la ventana)
     try { await requestToken(""); } catch (e){ $("unlock-err").textContent = e.message; return; }
+    // la ventana de Google y la de la llave de acceso necesitan cada una su propio clic
+    $("unlock-err").textContent = "Sesión de Google renovada. Pulsa de nuevo «" + $("btn-unlock").textContent + "».";
+    return;
   }
   const pw = $("master").value, err = $("unlock-err");
   err.textContent = "";
   $("btn-unlock").disabled = true;
-  let migrated = false;
+  let migrated = false, newCode = null;
   try {
     if (!existingBlob){
       if (pw.length < 12) throw new Error("La contraseña maestra debe tener al menos 12 caracteres.");
@@ -510,10 +449,10 @@ async function unlock(){
       if (strength(pw).score < 3) throw new Error("La contraseña maestra es demasiado débil.");
       // comprobación final justo antes de crear: si ya existe una bóveda, no se toca.
       if (await loadBlob()) { await prepareUnlock(); throw new Error("Ya existe una bóveda en tu cuenta. Introduce su contraseña maestra."); }
+      let pk;
+      try { pk = await registerPasskey(defaultLabel()); } catch (e){ throw new Error(friendlyWebauthnError(e)); }
       await setDek(rand(32));
-      const salt = rand(16);
-      keyring = { mode:"password", wraps:[{ type:"password", dek: b64(dekRaw) }], salt, iter: KDF_ITER(), kpw: await deriveKey(pw, salt, KDF_ITER()), stale:false };
-      await sealKeyring();
+      newCode = await buildPasskeyKeyring(pw, pk, defaultLabel());
       vault = { entries: [], deleted: {} };
       lastRev = 0; backupDone = true;
       if (!await persist()) throw new Error("No se pudo guardar la bóveda nueva. Inténtalo de nuevo.");
@@ -522,26 +461,41 @@ async function unlock(){
       const legacyKey = await deriveKey(pw, unb64(existingBlob.salt), existingBlob.iter || KDF_ITER());
       let old;
       try { old = await decryptBlob(existingBlob, legacyKey); } catch { throw new Error("Contraseña maestra incorrecta."); }
+      let pk;
+      try { pk = await registerPasskey(defaultLabel()); } catch (e){ throw new Error(friendlyWebauthnError(e)); }
       await setDek(rand(32));
-      const salt = rand(16);
-      keyring = { mode:"password", wraps:[{ type:"password", dek: b64(dekRaw) }], salt, iter: KDF_ITER(), kpw: await deriveKey(pw, salt, KDF_ITER()), stale:false };
-      await sealKeyring();
+      newCode = await buildPasskeyKeyring(pw, pk, defaultLabel());
       vault = old; vault.deleted = vault.deleted || {};
-      lastRev = existingBlob.rev || 0; backupDone = false;     // el primer guardado copia la versión antigua a boveda.bak.json
+      lastRev = existingBlob.rev || 0; backupDone = true;      // la versión antigua solo pedía la contraseña: no se copia
       if (!await persist()) throw new Error("No se pudo actualizar el formato de la bóveda. Inténtalo de nuevo.");
       migrated = true;
     } else {
       const r = await openV2(existingBlob, pw, recoveryMode ? { recoveryCode: $("recovery-code").value } : {});
-      await setDek(r.dek); keyring = r.keyring;
-      vault = await decryptData(existingBlob); vault.deleted = vault.deleted || {};
-      lastRev = existingBlob.rev || 0; backupDone = false;
+      if (r.keyring.mode !== "passkey"){
+        // Bóveda v2 sin llave (app v4.0–v4.2): se exige registrar una llave antes de mostrar nada.
+        await setDek(r.dek);
+        const old = await decryptData(existingBlob);
+        let pk;
+        try { pk = await registerPasskey(defaultLabel()); } catch (e){ dekRaw.fill(0); dekRaw = null; vaultKey = null; throw new Error(friendlyWebauthnError(e)); }
+        await setDek(rand(32));   // clave de datos nueva: la anterior solo dependía de la contraseña
+        newCode = await buildPasskeyKeyring(pw, pk, defaultLabel());
+        vault = old; vault.deleted = vault.deleted || {};
+        lastRev = existingBlob.rev || 0; backupDone = true;
+        if (!await persist()) throw new Error("No se pudo activar la llave de acceso. Inténtalo de nuevo.");
+        migrated = true;
+      } else {
+        await setDek(r.dek); keyring = r.keyring;
+        vault = await decryptData(existingBlob); vault.deleted = vault.deleted || {};
+        lastRev = existingBlob.rev || 0; backupDone = false;
+      }
     }
     $("master").value = ""; $("master2").value = ""; $("recovery-code").value = "";
     const usedRecovery = recoveryMode; recoveryMode = false;
     $("storage-badge").textContent = CONFIG.storage === "drive" ? "☁ Google Drive" : "💻 Local";
     showScreen("vault"); render(); resetIdle();
-    if (migrated) toast("Bóveda actualizada al formato v2 (copia de la anterior en boveda.bak.json)", 5000);
-    if (keyring.mode === "password" && !upgradeOffered){ upgradeOffered = true; setTimeout(() => show("modal-upgrade"), 400); }
+    if (newCode){ await retireLegacy(true); showRecoveryCode(newCode); newCode = null; }
+    else retireLegacy();
+    if (migrated) toast("Bóveda protegida con llave de acceso. Se han borrado las versiones antiguas que solo pedían la contraseña.", 6000);
     if (usedRecovery) setTimeout(() => { toast("Has entrado con el código de recuperación: registra una llave de acceso nueva y genera otro código.", 7000); openPasskeys(); }, 400);
   } catch (e){ err.textContent = e.message; }
   finally { $("btn-unlock").disabled = false; }
@@ -550,26 +504,22 @@ async function unlock(){
 function lock(goToUnlock = true){
   if (dekRaw) dekRaw.fill(0);
   dekRaw = null; keyring = null; vaultKey = null; vault = null; vaultSalt = null;
-  totpPassed = false; recoveryMode = false;
+  recoveryMode = false;
   closeModals(true); $("list").replaceChildren(); $("search").value = "";
   clearTimeout(idleTimer);
   if (goToUnlock && user) afterLogin();
 }
 
 /* ===================== Llaves de acceso y código de recuperación ===================== */
-async function enablePasskeyMode(label){
-  // 1) registrar la llave  2) envolver la DEK  3) generar código de recuperación  4) quitar la envoltura solo-contraseña
-  const pk = await registerPasskey(label);
+// Crea el llavero en modo llave de acceso para la DEK actual: llave + código de recuperación, sin envoltura solo-contraseña.
+async function buildPasskeyKeyring(pw, pk, label){
   const wPk = await wrapWithFactor("passkey", pk.secret, { id: pk.id, prfSalt: pk.prfSalt, label });
   pk.secret.fill(0);
   const code = newRecoveryCode();
   const wRc = await wrapWithFactor("recovery", parseRecoveryCode(code));
-  const oldWraps = keyring.wraps, oldMode = keyring.mode;
-  keyring.wraps = [wPk, wRc]; keyring.mode = "passkey";
-  try { await sealKeyring(); if (!await persist()) throw new Error("No se pudo guardar."); }
-  catch (e){ keyring.wraps = oldWraps; keyring.mode = oldMode; throw e; }
-  // el secreto TOTP en claro ya no es necesario: se retira de Drive
-  try { await writeFile("mfa.json", { enrolled:false, retired:"passkey", at: new Date().toISOString() }); } catch {}
+  const salt = rand(16);
+  keyring = { mode:"passkey", wraps:[wPk, wRc], salt, iter: KDF_ITER(), kpw: await deriveKey(pw, salt, KDF_ITER()), stale:false };
+  await sealKeyring();
   return code;
 }
 async function addPasskey(label){
@@ -605,9 +555,7 @@ function openPasskeys(){
   const box = $("pk-list");
   const pks = keyring ? keyring.wraps.filter(w => w.type === "passkey") : [];
   const rc = keyring && keyring.wraps.find(w => w.type === "recovery");
-  $("pk-mode").textContent = keyring && keyring.mode === "passkey"
-    ? "Protección activa: para abrir la bóveda hacen falta tu contraseña maestra y una de estas llaves (o el código de recuperación)."
-    : "Protección básica: ahora basta la contraseña maestra para descifrar. Registra una llave de acceso para exigir también la llave.";
+  $("pk-mode").textContent = "Protección activa: para abrir la bóveda hacen falta tu contraseña maestra y una de estas llaves (o el código de recuperación).";
   box.replaceChildren(...(pks.length ? pks.map(w => el("div",{class:"item"},
       el("div",{class:"avatar"},"🔑"),
       el("div",{}, el("div",{class:"name"}, w.label || "Llave de acceso"), el("div",{class:"sub"}, "Registrada el " + new Date(w.created).toLocaleString())),
@@ -633,12 +581,7 @@ async function onAddPasskey(){
   const label = $("pk-label").value.trim() || defaultLabel();
   $("pk-add").disabled = true;
   try {
-    if (keyring.mode === "password"){
-      const code = await enablePasskeyMode(label);
-      show("modal-passkeys", false); show("modal-upgrade", false);
-      $("mfa-badge").replaceChildren(el("span",{class:"badge"},"🔑 Contraseña + llave de acceso (cifrado de doble factor)"));
-      showRecoveryCode(code);
-    } else { await addPasskey(label); toast("Llave de acceso añadida"); openPasskeys(); }
+    await addPasskey(label); toast("Llave de acceso añadida"); openPasskeys();
     $("pk-label").value = "";
   } catch (e){ err.textContent = friendlyWebauthnError(e); }
   finally { $("pk-add").disabled = false; }
@@ -809,7 +752,7 @@ function finishPassword(value){
   const r = pwResolve; pwResolve = null; show("modal-pw", false); $("pw-input").value = "";
   if (r) r(value);
 }
-function closeModals(force){ if (pwResolve) finishPassword(null); ["modal-entry","modal-gen","modal-changepw","modal-passkeys","modal-upgrade"].forEach(m => show(m,false));
+function closeModals(force){ if (pwResolve) finishPassword(null); ["modal-entry","modal-gen","modal-changepw","modal-passkeys"].forEach(m => show(m,false));
   if (force === true || $("rc-ack").checked){ show("modal-recovery", false); $("rc-code").textContent = ""; } $("e-pass").value=""; ["cp-old","cp-new","cp-new2"].forEach(i=>$(i).value=""); }
 
 /* ===================== Exportar / importar / cambiar contraseña ===================== */
@@ -927,10 +870,6 @@ $("master").onkeydown = e => { if (e.key==="Enter") existingBlob ? unlock() : $(
 $("master").oninput = () => paintMeter("master-meter","master-meter-label",$("master").value);
 $("master2").onkeydown = e => { if (e.key==="Enter") unlock(); };
 $("btn-logout-1").onclick = logout;
-$("btn-logout-2").onclick = logout;
-$("btn-totp").onclick = submitTotp;
-$("totp-code").onkeydown = e => { if (e.key==="Enter") submitTotp(); };
-$("totp-lost").onclick = resetTotp;
 $("btn-logout").onclick = logout;
 $("btn-lock").onclick = () => lock();
 $("btn-add").onclick = () => openEntry();
@@ -962,8 +901,6 @@ $("pk-regen").onclick = async () => {
   if (!confirm("Se generará un código de recuperación nuevo y el anterior dejará de servir. ¿Continuar?")) return;
   try { const code = await regenerateRecovery(); show("modal-passkeys", false); showRecoveryCode(code); } catch (e){ $("pk-err").textContent = e.message; }
 };
-$("up-now").onclick = () => { show("modal-upgrade", false); openPasskeys(); };
-$("up-later").onclick = () => { show("modal-upgrade", false); toast("Puedes activarla cuando quieras en 🔑 Llaves de acceso", 4000); };
 $("rc-ack").onchange = () => { $("rc-close").disabled = !$("rc-ack").checked; };
 $("rc-close").onclick = () => { if ($("rc-ack").checked){ show("modal-recovery", false); $("rc-code").textContent = ""; } };
 $("rc-copy").onclick = () => copy($("rc-code").textContent, "Código de recuperación");

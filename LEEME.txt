@@ -1,5 +1,5 @@
-BÓVEDA DE CONTRASEÑAS v4 — APP PARA MAC Y WINDOWS
-==================================================
+BÓVEDA DE CONTRASEÑAS v4.3 — APP PARA MAC Y WINDOWS
+====================================================
 
 Contenido de la carpeta
   index.html            Página de la app
@@ -10,37 +10,35 @@ Contenido de la carpeta
   _headers              Cabeceras de seguridad para Cloudflare Pages o Netlify
                         (GitHub Pages lo ignora; puedes subirlo igual)
 
-QUÉ CAMBIA EN LA v4
-  La bóveda se cifra con una clave aleatoria que solo se abre con:
-    · tu contraseña maestra + tu LLAVE DE ACCESO (passkey o llave física), o
-    · tu contraseña maestra + tu CÓDIGO DE RECUPERACIÓN.
-  Robar solo la contraseña (o solo la llave) ya no sirve para abrirla.
-  En este modo ya no se usa el código de 6 dígitos y su secreto se borra de Drive.
+QUÉ CAMBIA EN LA v4.3
+  · Desaparece el código de 6 dígitos. La bóveda solo se abre con:
+      tu contraseña maestra + tu LLAVE DE ACCESO, o
+      tu contraseña maestra + tu CÓDIGO DE RECUPERACIÓN.
+  · Una bóveda nueva o de una versión anterior sin llave exige registrar la
+    llave al abrirla; si no se registra, no se abre.
+  · Limpieza automática en tu Drive al desbloquear: se borran el secreto del
+    código de 6 dígitos, la copia boveda.bak.json que solo pedía la contraseña y
+    las versiones antiguas que Google Drive guarda de los archivos de la bóveda.
+    (Corrige el hallazgo H8 del pentest: con la v4.2 esos restos permitían abrir
+    la bóveda con solo la contraseña maestra.)
 
-PARA ACTUALIZAR DESDE LA v3
-  1. Exporta una copia cifrada desde la app actual (⬇️ Exportar), por si acaso.
-  2. En app.js de esta carpeta comprueba googleClientId y allowedEmails
-     (ya vienen con tus datos).
-  3. Sube a GitHub: index.html, app.js, sw.js y _headers (Add file > Upload files).
-  4. Abre la app y pulsa Ctrl+Shift+R (Cmd+Shift+R en Mac).
-  5. Desbloquea como siempre: la bóveda se convierte sola al formato nuevo
-     (la versión anterior queda en boveda.bak.json en tu Drive).
-  6. Acepta "Configurar ahora" y registra tu llave de acceso.
-  7. GUARDA EL CÓDIGO DE RECUPERACIÓN fuera de la bóveda (papel, caja fuerte).
+PARA ACTUALIZAR DESDE LA v4.2
+  1. Sube a GitHub: index.html, app.js, sw.js y _headers
+     (Add file > Upload files, reemplazando los actuales).
+  2. Espera 1–2 minutos, abre la app y pulsa Cmd+Shift+R (Ctrl+Shift+R en Windows).
+  3. Desbloquea como siempre (contraseña + llave). La limpieza se hace sola.
+  4. Repite el paso 2 y el desbloqueo en cada equipo donde uses la app.
 
 QUÉ LLAVE USAR
   · Passkey de Google Password Manager (Chrome): se sincroniza entre tu Mac y tu
-    Windows con la misma cuenta de Google. La opción más cómoda.
+    Windows con la misma cuenta de Google.
   · iCloud Keychain (Safari / Chrome en Mac).
   · Llave física FIDO2 con PRF/hmac-secret (por ejemplo, YubiKey 5).
-  Si una llave no es compatible, la app lo avisa y no cambia nada.
   Puedes registrar varias (🔑 Llaves de acceso), por ejemplo una por equipo.
 
 IMPORTANTE
   - La contraseña maestra no se puede recuperar. Si pierdes la llave Y el código
-    de recuperación, tampoco: la bóveda se pierde.
+    de recuperación, la bóveda se pierde.
   - Las llaves quedan ligadas a la dirección gasadurian-sys.github.io. Si cambias
     de alojamiento, entra con el código de recuperación y registra llaves nuevas.
-  - Actualiza la app en todos tus equipos: las versiones antiguas no pueden leer
-    el formato nuevo (no lo estropean, solo muestran un error).
   - Mantén el doble factor en Google y en GitHub.
