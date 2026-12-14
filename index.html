@@ -147,6 +147,10 @@
     <label for="master">Contraseña maestra</label>
     <input id="master" type="password" autocomplete="current-password">
     </div>
+    <div id="recovery-wrap" class="hidden">
+      <label for="recovery-code">Código de recuperación</label>
+      <input id="recovery-code" class="mono" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX">
+    </div>
     <div id="master2-wrap" class="hidden">
       <label for="master2">Repite la contraseña maestra</label>
       <input id="master2" type="password" autocomplete="new-password">
@@ -155,6 +159,7 @@
     </div>
     <button id="btn-unlock" class="btn primary block">Desbloquear</button>
     <div id="unlock-err" class="err"></div>
+    <button id="recovery-link" class="link hidden"></button>
     <div class="info">La contraseña maestra nunca sale de este navegador y no se puede recuperar. Si la olvidas, el contenido de la bóveda se pierde.</div>
     <button id="btn-logout-1" class="btn block">Cerrar sesión de Google</button>
   </div>
@@ -176,6 +181,7 @@
       <div class="cat" id="tool-gen">🎲 Generador</div>
       <div class="cat" id="tool-export">⬇️ Exportar (cifrado)</div>
       <div class="cat" id="tool-import">⬆️ Importar (JSON, KeePassXC)</div>
+      <div class="cat" id="tool-passkeys">🔑 Llaves de acceso</div>
       <div class="cat" id="tool-changepw">🔁 Cambiar contraseña maestra</div>
       <input type="file" id="import-file" accept=".json,.html,.htm,.csv" class="hidden">
     </aside>
@@ -242,6 +248,43 @@
     <label for="cp-new2">Repite la nueva contraseña</label><input id="cp-new2" type="password" autocomplete="new-password">
     <div class="modal-foot"><button id="cp-cancel" class="btn">Cancelar</button><button id="cp-save" class="btn primary">Cambiar</button></div>
     <div id="cp-err" class="err"></div>
+  </div>
+</div>
+
+<!-- ===================== MODAL MEJORA DE SEGURIDAD ===================== -->
+<div id="modal-upgrade" class="overlay hidden">
+  <div class="modal">
+    <h2>Protege tu bóveda con una llave de acceso</h2>
+    <p class="info" style="font-size:13px">Ahora mismo basta tu contraseña maestra para descifrar la bóveda. Con una llave de acceso (passkey de Google o iCloud, o una llave física como YubiKey) harán falta <b>la contraseña y la llave</b>: aunque alguien robe tu contraseña, no podrá abrirla.</p>
+    <p class="info" style="font-size:13px">Recibirás también un código de recuperación para el caso de perder la llave.</p>
+    <div class="modal-foot"><button id="up-later" class="btn">Más tarde</button><button id="up-now" class="btn primary">Configurar ahora</button></div>
+  </div>
+</div>
+
+<!-- ===================== MODAL LLAVES DE ACCESO ===================== -->
+<div id="modal-passkeys" class="overlay hidden">
+  <div class="modal">
+    <h2>🔑 Llaves de acceso</h2>
+    <p id="pk-mode" class="info" style="font-size:13px"></p>
+    <div id="pk-list" class="list" style="margin-top:12px"></div>
+    <label for="pk-label">Nombre de la nueva llave (opcional)</label>
+    <input id="pk-label" maxlength="60" placeholder="Ej.: Mac del trabajo, YubiKey azul">
+    <button id="pk-add" class="btn primary block">＋ Registrar llave de acceso</button>
+    <p id="pk-rc" class="info"></p>
+    <div class="modal-foot"><button id="pk-regen" class="btn">Generar nuevo código de recuperación</button><button id="pk-close" class="btn">Cerrar</button></div>
+    <div id="pk-err" class="err"></div>
+  </div>
+</div>
+
+<!-- ===================== MODAL CÓDIGO DE RECUPERACIÓN ===================== -->
+<div id="modal-recovery" class="overlay hidden">
+  <div class="modal">
+    <h2>Tu código de recuperación</h2>
+    <p class="info" style="font-size:13px">Si pierdes tu llave de acceso, este código y tu contraseña maestra te permitirán abrir la bóveda. <b>Solo se muestra ahora.</b> Guárdalo fuera de la bóveda (en papel o en una caja fuerte).</p>
+    <div id="rc-code" class="mono" style="font-size:18px;text-align:center;padding:14px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;word-break:break-all;margin-top:10px"></div>
+    <div class="row" style="margin-top:10px"><button id="rc-copy" class="btn">Copiar</button><button id="rc-download" class="btn">Descargar .txt</button></div>
+    <label style="display:flex;gap:8px;align-items:center;text-transform:none;letter-spacing:0;font-size:13px;color:var(--text);margin-top:16px"><input type="checkbox" id="rc-ack" style="width:auto"> He guardado el código en un lugar seguro, fuera de la bóveda</label>
+    <div class="modal-foot"><span></span><button id="rc-close" class="btn primary" disabled>Listo</button></div>
   </div>
 </div>
 
