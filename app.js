@@ -26,7 +26,7 @@ const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const show = (id, on = true) => $(id).classList.toggle("hidden", !on);
 function toast(msg, ms = 2200){ const t=$("toast"); t.textContent=msg; show("toast"); clearTimeout(toast._t); toast._t=setTimeout(()=>show("toast",false),ms); }
-function screen(name){ ["login","totp","unlock","vault"].forEach(s => show("screen-"+s, s===name)); }
+function showScreen(name){ ["login","totp","unlock","vault"].forEach(s => show("screen-"+s, s===name)); }
 function el(tag, props = {}, ...children){
   const e = document.createElement(tag);
   for (const [k,v] of Object.entries(props)){
@@ -114,12 +114,12 @@ async function login(){
     user = { sub: p.sub, email: p.email, name: p.name || p.email };
     $("user-name").textContent = user.name; $("user-mail").textContent = user.email;
     await afterLogin();
-  } catch (e){ $("login-err").textContent = e.message; screen("login"); }
+  } catch (e){ $("login-err").textContent = e.message; showScreen("login"); }
 }
 function revokeToken(){ if (accessToken){ try { google.accounts.oauth2.revoke(accessToken, ()=>{}); } catch {} } accessToken = null; tokenExpiry = 0; }
 function logout(){
   lock(false); revokeToken(); user = null; mfaState = null; pendingSecret = null;
-  screen("login");
+  showScreen("login");
 }
 
 /* ===================== Almacenamiento (Drive appDataFolder o local) ===================== */
@@ -182,7 +182,7 @@ async function verifyTotp(secretB32, code, lastCounter = -1){
 }
 
 async function startTotp(){
-  screen("totp"); $("totp-err").textContent = ""; $("totp-code").value = "";
+  showScreen("totp"); $("totp-err").textContent = ""; $("totp-code").value = "";
   try { mfaState = await readFile("mfa.json"); }
   catch (e){ $("totp-err").textContent = "No se pudo leer la configuración MFA: " + e.message; return; }
   const enrolled = !!(mfaState && mfaState.enrolled);
@@ -280,7 +280,8 @@ async function seal(key, bytes, aad){
   const ct = await crypto.subtle.encrypt({ name:"AES-GCM", iv, additionalData: enc.encode(aad) }, key, bytes);
   return { iv: b64(iv), ct: b64(ct) };
 }
-async function open(key, box, aad){
+// (no se llama "open": una función global con ese nombre pisaría window.open y Google no podría abrir su ventana)
+async function openBox(key, box, aad){
   return new Uint8Array(await crypto.subtle.decrypt({ name:"AES-GCM", iv: unb64(box.iv), additionalData: enc.encode(aad) }, key, unb64(box.ct)));
 }
 
@@ -293,7 +294,7 @@ const AAD_WRAP = w => "boveda-v2-wrap:" + w.type + ":" + (w.id || "") + ":" + us
 
 async function setDek(raw){ dekRaw = raw; vaultKey = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt","decrypt"]); }
 async function encryptData(){ return seal(vaultKey, enc.encode(JSON.stringify(vault)), AAD_DATA()); }
-async function decryptData(blob){ return JSON.parse(dec.decode(await open(vaultKey, { iv: blob.iv, ct: blob.data }, AAD_DATA()))); }
+async function decryptData(blob){ return JSON.parse(dec.decode(await openBox(vaultKey, { iv: blob.iv, ct: blob.data }, AAD_DATA()))); }
 
 async function sealKeyring(){
   if (keyring.stale) throw new Error("La configuración de seguridad cambió en otro equipo. Bloquea y vuelve a desbloquear antes de modificarla.");
@@ -364,7 +365,7 @@ async function wrapWithFactor(type, secret, extra = {}){
 }
 async function unwrapWithFactor(w, secret){
   const key = await factorKey(secret, w.type + ":" + (w.id || ""));
-  try { return await open(key, w, AAD_WRAP(w)); }
+  try { return await openBox(key, w, AAD_WRAP(w)); }
   catch { throw new Error(w.type === "recovery" ? "Código de recuperación incorrecto." : "La llave de acceso no corresponde a esta bóveda."); }
 }
 
@@ -374,7 +375,7 @@ async function openV2(blob, pw, opts = {}){
   const salt = unb64(blob.salt), iter = blob.iter || KDF_ITER();
   const kpw = await deriveKey(pw, salt, iter);
   let plain;
-  try { plain = JSON.parse(dec.decode(await open(kpw, blob.kr, AAD_KR(blob.mode)))); }
+  try { plain = JSON.parse(dec.decode(await openBox(kpw, blob.kr, AAD_KR(blob.mode)))); }
   catch { throw new Error("Contraseña maestra incorrecta."); }
   let dek;
   if (plain.mode === "password"){
@@ -427,7 +428,7 @@ async function persistNow(){
         // la configuración de seguridad cambió en otro equipo: se adopta
         keyring.enc = remote.kr; keyring.mode = remote.mode; keyring.iter = remote.iter;
         if (remote.salt !== b64(keyring.salt)){ keyring.salt = unb64(remote.salt); keyring.stale = true; }
-        else { try { const p = JSON.parse(dec.decode(await open(keyring.kpw, remote.kr, AAD_KR(remote.mode)))); keyring.wraps = p.wraps; } catch { keyring.stale = true; } }
+        else { try { const p = JSON.parse(dec.decode(await openBox(keyring.kpw, remote.kr, AAD_KR(remote.mode)))); keyring.wraps = p.wraps; } catch { keyring.stale = true; } }
       }
       lastRev = remote.rev || 0; render();
       toast("Cambios de otro equipo incorporados", 3000);
@@ -451,7 +452,7 @@ async function afterLogin(){
 }
 
 async function prepareUnlock(){
-  screen("unlock");
+  showScreen("unlock");
   $("unlock-err").textContent = ""; $("master").value = ""; $("master2").value = ""; $("recovery-code").value = "";
   loadFailed = false;
   let loadErr = null;
@@ -538,7 +539,7 @@ async function unlock(){
     $("master").value = ""; $("master2").value = ""; $("recovery-code").value = "";
     const usedRecovery = recoveryMode; recoveryMode = false;
     $("storage-badge").textContent = CONFIG.storage === "drive" ? "☁ Google Drive" : "💻 Local";
-    screen("vault"); render(); resetIdle();
+    showScreen("vault"); render(); resetIdle();
     if (migrated) toast("Bóveda actualizada al formato v2 (copia de la anterior en boveda.bak.json)", 5000);
     if (keyring.mode === "password" && !upgradeOffered){ upgradeOffered = true; setTimeout(() => show("modal-upgrade"), 400); }
     if (usedRecovery) setTimeout(() => { toast("Has entrado con el código de recuperación: registra una llave de acceso nueva y genera otro código.", 7000); openPasskeys(); }, 400);
@@ -877,7 +878,7 @@ async function importVault(file){
         if (obj.v === 2){
           const r = await openV2(obj, pw);   // en modo llave pedirá también la llave de acceso
           const k = await crypto.subtle.importKey("raw", r.dek, "AES-GCM", false, ["decrypt"]);
-          try { dec = JSON.parse(new TextDecoder().decode(await open(k, { iv: obj.iv, ct: obj.data }, AAD_DATA()))); }
+          try { dec = JSON.parse(new TextDecoder().decode(await openBox(k, { iv: obj.iv, ct: obj.data }, AAD_DATA()))); }
           catch { throw new Error("La copia no corresponde a tu cuenta."); }
         } else {
           const key = await deriveKey(pw, unb64(obj.salt), obj.iter || CONFIG.pbkdf2Iterations);
@@ -906,7 +907,7 @@ async function changeMaster(){
   const err = $("cp-err"); err.textContent = "";
   try {
     const oldKey = await deriveKey($("cp-old").value, keyring.salt, keyring.iter);
-    try { await open(oldKey, keyring.enc, AAD_KR(keyring.mode)); } catch { throw new Error("La contraseña actual no es correcta."); }
+    try { await openBox(oldKey, keyring.enc, AAD_KR(keyring.mode)); } catch { throw new Error("La contraseña actual no es correcta."); }
     const np = $("cp-new").value;
     if (np.length < 12) throw new Error("Mínimo 12 caracteres.");
     if (np !== $("cp-new2").value) throw new Error("Las contraseñas no coinciden.");

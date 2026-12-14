@@ -1,6 +1,6 @@
 // Service worker: guarda la "carcasa" de la app para que abra rápido.
 // Nunca intercepta llamadas a Google (login, Drive): esas siempre van a la red.
-const CACHE = "boveda-v4-1";
+const CACHE = "boveda-v4-2";
 const SHELL = ["./", "./index.html", "./app.js", "./manifest.webmanifest",
   "./icons/icon-192.png", "./icons/icon-512.png", "./icons/maskable-512.png",
   "./icons/apple-touch-icon.png", "./icons/favicon-32.png"];
